@@ -34,7 +34,7 @@ object Periksa {
         if (mimeV.isEmpty()) kritis.add("Tidak ada jalur video di hasil")
         else if (mimeV != "video/avc") kritis.add("Codec video bukan H.264 ($mimeV)")
         if (mimeA.isNotEmpty() && mimeA != "audio/mp4a-latm") warn.add("Codec suara bukan AAC ($mimeA)")
-        if (fps > 31f) warn.add("Frame rate ${"%.0f".format(fps)} fps lebih dari 30")
+        if (fps > 60f) warn.add("Frame rate ${"%.0f".format(fps)} fps tinggi; WhatsApp dapat mengonversinya saat Status diunggah")
         if (w < 2 || h < 2) kritis.add("Ukuran gambar video tidak valid")
         var durMs = 0L
         try {

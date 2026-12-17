@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"go.mau.fi/whatsmeow"
-	"go.mau.fi/whatsmeow/appstate"
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/store/sqlstore"
 	"go.mau.fi/whatsmeow/types"
@@ -182,10 +181,11 @@ func Send(path string, thumb []byte, caption string, video bool, w, h, secs int3
 		return 0, errors.New("WhatsApp belum tersambung")
 	}
 	lapor(3, "Memeriksa daftar penerima...")
-	jumlah, err := siapkanPenerima(c)
+	penerima, err := siapkanPenerima(c)
 	if err != nil {
 		return 0, err
 	}
+	jumlah := int32(len(penerima))
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return 0, err
@@ -255,72 +255,114 @@ func Send(path string, thumb []byte, caption string, video bool, w, h, secs int3
 	defer cancel()
 	id := c.GenerateMessageID()
 	mulaiCatat(c, id)
-	if _, err = c.SendMessage(ctx, types.StatusBroadcastJID, m, whatsmeow.SendRequestExtra{ID: id}); err != nil {
+	// Kirim daftar audiens yang sudah dinormalisasi secara eksplisit. Ini mencegah
+	// whatsmeow membangun ulang audiens dengan membandingkan JID PN/LID mentah.
+	if _, err = c.SendMessage(ctx, types.StatusBroadcastJID, m, whatsmeow.SendRequestExtra{
+		ID: id, StatusJidList: penerima,
+	}); err != nil {
 		return 0, err
 	}
 	lapor(95, "Diterima server WhatsApp...")
 	return jumlah, nil
 }
 
-// siapkanPenerima memastikan ada kontak yang akan menerima status. Tanpa daftar
-// kontak, status hanya terkirim ke diri sendiri walaupun server menjawab berhasil.
-func siapkanPenerima(c *whatsmeow.Client) (int32, error) {
+// statusPN mengubah identitas kontak ke PN. LID tidak boleh dibandingkan
+// langsung dengan PN karena keduanya dapat menunjuk orang yang sama.
+func statusPN(ctx context.Context, c *whatsmeow.Client, jid types.JID) (types.JID, error) {
+	jid = jid.ToNonAD()
+	if jid.Server == types.HiddenUserServer {
+		if c.Store.LIDs == nil {
+			return types.JID{}, errors.New("database pemetaan LID tidak tersedia")
+		}
+		pn, err := c.Store.LIDs.GetPNForLID(ctx, jid)
+		if err != nil || pn.IsEmpty() {
+			return types.JID{}, fmt.Errorf("identitas LID %s tidak memiliki pemetaan nomor telepon", jid)
+		}
+		jid = pn.ToNonAD()
+	}
+	if jid.Server != types.DefaultUserServer || jid.User == "" {
+		return types.JID{}, fmt.Errorf("identitas penerima Status tidak valid: %s", jid)
+	}
+	return jid, nil
+}
+
+// siapkanPenerima membentuk satu daftar audiens final. Daftar ini dipakai
+// untuk hitungan UI sekaligus dikirim sebagai StatusJidList ke whatsmeow.
+// Pengecualian yang tidak dapat dipetakan menyebabkan pengiriman dihentikan
+// (fail closed), bukan diam-diam memasukkan kontak yang seharusnya dikecualikan.
+func siapkanPenerima(c *whatsmeow.Client) ([]types.JID, error) {
 	ctx, cancel := context.WithTimeout(bg, 90*time.Second)
 	defer cancel()
 	priv, err := c.GetStatusPrivacy(ctx)
 	if err != nil {
-		return 0, fmt.Errorf("tidak bisa membaca privasi status: %w", err)
+		return nil, fmt.Errorf("tidak bisa membaca privasi Status: %w", err)
 	}
 	if len(priv) == 0 {
-		return 0, errors.New("pengaturan privasi Status kosong; buka WhatsApp dan periksa privasi Status")
+		return nil, errors.New("pengaturan privasi Status kosong; buka WhatsApp dan periksa privasi Status")
 	}
-	if priv[0].Type == types.StatusPrivacyTypeWhitelist {
-		if len(priv[0].List) == 0 {
-			return 0, errors.New("tidak ada penerima: privasi status WhatsApp diatur ke daftar yang kosong")
+	policy := priv[0]
+	seen := make(map[types.JID]struct{})
+	var penerima []types.JID
+	add := func(raw types.JID) error {
+		pn, err := statusPN(ctx, c, raw)
+		if err != nil {
+			return err
 		}
-		return int32(len(priv[0].List)), nil
-	}
-	blacklist := make(map[types.JID]struct{}, len(priv[0].List))
-	if priv[0].Type == types.StatusPrivacyTypeBlacklist {
-		for _, jid := range priv[0].List {
-			blacklist[jid] = struct{}{}
+		if _, ok := seen[pn]; !ok {
+			seen[pn] = struct{}{}
+			penerima = append(penerima, pn)
 		}
+		return nil
 	}
-	hitung := func() (int32, error) {
+
+	switch policy.Type {
+	case types.StatusPrivacyTypeWhitelist:
+		// "Kontak saya kecuali" tidak berlaku di mode ini. Hanya daftar terpilih
+		// yang menjadi audiens; validasi privasi juga diulang oleh whatsmeow.
+		for _, jid := range policy.List {
+			if err := add(jid); err != nil {
+				return nil, fmt.Errorf("gagal membaca daftar 'Hanya bagikan kepada': %w", err)
+			}
+		}
+	case types.StatusPrivacyTypeContacts, types.StatusPrivacyTypeBlacklist:
+		// Untuk "Kontak saya" dan "Kontak saya kecuali", mulai dari semua
+		// kontak tersimpan, lalu normalisasi sebelum menerapkan pengecualian.
+		blacklist := make(map[types.JID]struct{}, len(policy.List))
+		if policy.Type == types.StatusPrivacyTypeBlacklist {
+			for _, jid := range policy.List {
+				pn, err := statusPN(ctx, c, jid)
+				if err != nil {
+					return nil, fmt.Errorf("daftar kontak yang dikecualikan tidak bisa dipastikan: %w", err)
+				}
+				blacklist[pn] = struct{}{}
+			}
+		}
 		semua, err := c.Store.Contacts.GetAllContacts(ctx)
 		if err != nil {
-			return 0, err
+			return nil, fmt.Errorf("gagal membaca kontak WhatsApp: %w", err)
 		}
-		var n int32
 		for jid, kontak := range semua {
 			if kontak.FullName == "" {
 				continue
 			}
-			if _, dikecualikan := blacklist[jid]; dikecualikan {
+			pn, err := statusPN(ctx, c, jid)
+			if err != nil {
+				return nil, fmt.Errorf("gagal menormalkan kontak WhatsApp: %w", err)
+			}
+			if _, dikecualikan := blacklist[pn]; dikecualikan {
 				continue
 			}
-			n++
-		}
-		return n, nil
-	}
-	n, err := hitung()
-	if err != nil {
-		return 0, err
-	}
-	if n == 0 {
-		// Kontak mungkin belum tersinkron: minta ulang dari WhatsApp.
-		serr := c.FetchAppState(ctx, appstate.WAPatchCriticalUnblockLow, true, false)
-		if n, err = hitung(); err != nil {
-			return 0, err
-		}
-		if n == 0 {
-			if serr != nil {
-				return 0, fmt.Errorf("tidak ada penerima: kontak gagal disinkronkan (%v)", serr)
+			if err := add(pn); err != nil {
+				return nil, err
 			}
-			return 0, errors.New("tidak ada penerima: daftar kontak WhatsApp kosong atau semua kontak dikecualikan")
 		}
+	default:
+		return nil, fmt.Errorf("mode privasi Status %q belum didukung; pengiriman dihentikan agar audiens tidak salah", policy.Type)
 	}
-	return n, nil
+	if len(penerima) == 0 {
+		return nil, errors.New("tidak ada penerima Status setelah pengaturan privasi diterapkan")
+	}
+	return penerima, nil
 }
 
 var (

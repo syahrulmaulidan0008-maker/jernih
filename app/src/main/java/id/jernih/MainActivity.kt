@@ -59,7 +59,6 @@ import androidx.media3.common.Player
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.ChannelMixingAudioProcessor
 import androidx.media3.common.audio.ChannelMixingMatrix
-import androidx.media3.effect.FrameDropEffect
 import androidx.media3.effect.Presentation
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.transformer.Composition
@@ -1104,8 +1103,10 @@ class MainActivity : Activity(), wa.Events {
         val klip = MediaItem.ClippingConfiguration.Builder()
             .setStartPositionMs(startUs / 1000).setEndPositionMs(startUs / 1000 + lenMs).build()
         val item = MediaItem.Builder().setUri(u).setClippingConfiguration(klip).build()
+        // Jangan paksa 30 fps. Transformer mempertahankan cadence sumber bila
+        // decoder/encoder perangkat mendukungnya; video 30 fps tidak diubah
+        // menjadi 120 fps palsu dengan menggandakan frame.
         val fx = listOf<Effect>(
-            FrameDropEffect.createDefaultFrameDropEffect(30f),
             Presentation.createForWidthAndHeight(w, h, Presentation.LAYOUT_SCALE_TO_FIT),
             efek(atur)
         )
@@ -1114,8 +1115,9 @@ class MainActivity : Activity(), wa.Events {
             .setRemoveAudio(asliMute).build()
         val f = File(cacheDir, if (pratinjau) "pv.mp4" else "hd.mp4")
         f.delete()
+        // Biarkan MediaCodec memilih level H.264 yang cocok dengan resolusi
+        // dan frame rate sumber; level 4.1 tetap dapat membatasi 60/120 fps.
         val vs = VideoEncoderSettings.Builder().setBitrate(br).setBitrateMode(MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR)
-            .setEncodingProfileLevel(MediaCodecInfo.CodecProfileLevel.AVCProfileMain, MediaCodecInfo.CodecProfileLevel.AVCLevel41)
         val enc = DefaultEncoderFactory.Builder(this).setRequestedVideoEncoderSettings(vs.build()).setEnableFallback(true).build()
         val ph = ProgressHolder()
         var jalan = true
