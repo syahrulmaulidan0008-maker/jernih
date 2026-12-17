@@ -27,17 +27,20 @@ import kotlin.math.max
 import kotlin.math.min
 import wa.Wa
 
+/** Status hasil pengiriman; tidak adanya tanda terima bukan bukti bahwa pengiriman gagal. */
+enum class StatusKirim { TERKONFIRMASI, GAGAL, PERLU_DICEK }
+
 /** Keadaan pengiriman yang bisa dilihat aplikasi saat dibuka kembali. */
 object Kirim {
     @Volatile var aktif = false
     @Volatile var persen = 0
     @Volatile var teks = ""
-    @Volatile var selesai: Boolean? = null
+    @Volatile var selesai: StatusKirim? = null
     @Volatile var pesanAkhir = ""
     @Volatile var pendengar: (() -> Unit)? = null
     fun mulai() { aktif = true; persen = 0; teks = "Menyiapkan file..."; selesai = null; pesanAkhir = ""; pendengar?.invoke() }
     fun perbarui(p: Int, t: String) { if (p >= persen) persen = p; teks = t; pendengar?.invoke() }
-    fun akhir(ok: Boolean, pesan: String) { aktif = false; selesai = ok; pesanAkhir = pesan; pendengar?.invoke() }
+    fun akhir(status: StatusKirim, pesan: String) { aktif = false; selesai = status; pesanAkhir = pesan; pendengar?.invoke() }
 }
 
 fun pesanGalat(e: Throwable): String {
@@ -46,7 +49,7 @@ fun pesanGalat(e: Throwable): String {
     val isi = when {
         e is OutOfMemoryError || "outofmemory" in l -> "Memori HP tidak cukup untuk file sebesar ini. Pilih batas ukuran lebih kecil lalu jernihkan lagi."
         "tidak ada penerima" in l -> "Tidak ada kontak penerima. Buka WhatsApp di HP, periksa izin kontak dan privasi status, lalu tautkan ulang."
-        "tidak bisa diverifikasi" in l || "unduhan" in l -> "Unggahan ke WhatsApp tidak bisa diverifikasi, jadi status tidak dikirim supaya tidak muncul merah. Coba lagi."
+        "file media kosong" in l || "dimensi media tidak valid" in l || "metadata" in l || "direct path" in l -> "File hasil jernih atau metadata medianya tidak lengkap. Proses ulang foto/video lalu coba lagi."
         "413" in l || "too large" in l || "entity" in l -> "File terlalu besar untuk Status. Pilih batas ukuran yang lebih kecil."
         "timeout" in l || "deadline" in l || "timed out" in l -> "Koneksi lambat atau terputus saat mengunggah. Coba lagi dengan koneksi yang lebih baik."
         "resolve" in l || "no such host" in l || "network" in l || "connection" in l -> "Tidak ada koneksi internet yang stabil."
@@ -73,17 +76,31 @@ class KirimService : Service() {
             .setSmallIcon(android.R.drawable.stat_sys_upload).setOngoing(true).setOnlyAlertOnce(true)
             .setProgress(100, p, false).setContentIntent(buka()).build()
 
-    private fun notifHasil(ok: Boolean, t: String): Notification =
-        builder("hasil").setContentTitle(if (ok) "Status terkirim" else "Status gagal dikirim").setContentText(t.lines().first())
-            .setStyle(Notification.BigTextStyle().bigText(t))
-            .setSmallIcon(if (ok) android.R.drawable.stat_sys_upload_done else android.R.drawable.stat_notify_error)
+    private fun notifHasil(status: StatusKirim, t: String): Notification {
+        val judul = when (status) {
+            StatusKirim.TERKONFIRMASI -> "Status terkonfirmasi"
+            StatusKirim.GAGAL -> "Status gagal dikirim"
+            StatusKirim.PERLU_DICEK -> "Periksa Status di WhatsApp"
+        }
+        val ikon = when (status) {
+            StatusKirim.TERKONFIRMASI -> android.R.drawable.stat_sys_upload_done
+            StatusKirim.GAGAL -> android.R.drawable.stat_notify_error
+            StatusKirim.PERLU_DICEK -> android.R.drawable.stat_sys_warning
+        }
+        return builder("hasil").setContentTitle(judul).setContentText(t.lines().first())
+            .setStyle(Notification.BigTextStyle().bigText(t)).setSmallIcon(ikon)
             .setAutoCancel(true).setContentIntent(buka()).build()
+    }
 
     @Suppress("DEPRECATION")
-    private fun getar(ok: Boolean) {
+    private fun getar(status: StatusKirim) {
         try {
             val v = getSystemService(VIBRATOR_SERVICE) as Vibrator
-            val pola = if (ok) longArrayOf(0, 70, 90, 70) else longArrayOf(0, 350)
+            val pola = when (status) {
+                StatusKirim.TERKONFIRMASI -> longArrayOf(0, 70, 90, 70)
+                StatusKirim.GAGAL -> longArrayOf(0, 350)
+                StatusKirim.PERLU_DICEK -> longArrayOf(0, 120)
+            }
             if (Build.VERSION.SDK_INT >= 26) v.vibrate(VibrationEffect.createWaveform(pola, -1)) else v.vibrate(pola, -1)
         } catch (e: Exception) {}
     }
@@ -129,10 +146,10 @@ class KirimService : Service() {
     }
 
     @Suppress("DEPRECATION")
-    private fun selesai(ok: Boolean, pesan: String) {
-        try { nm.notify(9, notifHasil(ok, pesan)) } catch (e: Exception) {}
-        getar(ok)
-        Kirim.akhir(ok, pesan)
+    private fun selesai(status: StatusKirim, pesan: String) {
+        try { nm.notify(9, notifHasil(status, pesan)) } catch (e: Exception) {}
+        getar(status)
+        Kirim.akhir(status, pesan)
     }
 
     private fun jalankan(f: File, cap: String, video: Boolean, batasMb: Int) {
@@ -145,14 +162,17 @@ class KirimService : Service() {
                 lapor(2, "Menyiapkan video...")
                 if (batasMb > 0 && f.length() > batasMb * 1048576L) throw IllegalStateException("File too large")
                 val m = MediaMetadataRetriever()
-                m.setDataSource(f.absolutePath)
-                val vw = m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toInt() ?: 0
-                val vh = m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toInt() ?: 0
-                val rot = m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toInt() ?: 0
-                if (rot == 90 || rot == 270) { w = vh; h = vw } else { w = vw; h = vh }
-                secs = ((m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLong() ?: 0L) / 1000.0 + 0.5).toInt()
-                pic = m.getFrameAtTime(0) ?: throw IllegalStateException("Gagal membaca hasil video")
-                m.release()
+                pic = try {
+                    m.setDataSource(f.absolutePath)
+                    val vw = m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toInt() ?: 0
+                    val vh = m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toInt() ?: 0
+                    val rot = m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toInt() ?: 0
+                    if (rot == 90 || rot == 270) { w = vh; h = vw } else { w = vw; h = vh }
+                    secs = ((m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLong() ?: 0L) / 1000.0 + 0.5).toInt()
+                    m.getFrameAtTime(0) ?: throw IllegalStateException("Gagal membaca hasil video")
+                } finally {
+                    m.release()
+                }
             } else {
                 pic = BitmapFactory.decodeFile(f.path) ?: throw IllegalStateException("Gagal membaca hasil foto")
                 w = pic.width; h = pic.height
@@ -188,21 +208,26 @@ class KirimService : Service() {
             try {
                 jumlah = Wa.send(f.absolutePath, t.toByteArray(), cap, video, w, h, secs, prog)
             } finally { berjalan[0] = false; poller.interrupt() }
-            // Jawaban server belum berarti status sampai: tunggu tanda terima dari HP.
+            // SendMessage yang berhasil hanya membuktikan server menerima permintaan.
+            // Tanda terima bisa datang belakangan atau tidak tersedia; ketiadaannya
+            // tidak boleh langsung dilabeli sebagai kegagalan pengiriman.
             var sisa = 60
             while (sisa-- > 0 && Wa.penerima() == 0 && !Wa.diHPSendiri()) {
-                lapor(96, "Menunggu konfirmasi dari HP, biarkan internet aktif...")
-                Wa.pastikan(); Thread.sleep(1000)
+                lapor(96, "Menunggu tanda terima WhatsApp...")
+                Wa.pastikan()
+                Thread.sleep(1000)
             }
-            var tahan = 20
-            while (tahan-- > 0) { lapor(98, "Menuntaskan pengiriman..."); Wa.pastikan(); Thread.sleep(1000) }
             val n = Wa.penerima()
-            if (n > 0 || Wa.diHPSendiri())
-                selesai(true, "Status sampai. Dikirim ke $jumlah kontak, $n sudah mengonfirmasi" + if (Wa.diHPSendiri()) ", termasuk HP Anda." else ".")
-            else
-                selesai(false, "Server WhatsApp menerima kiriman, tetapi belum ada HP yang mengonfirmasi.\nCek Status saya di WhatsApp dengan internet aktif sebelum mengirim ulang.\nKode: tanpa tanda terima, $jumlah kontak dituju")
+            if (n > 0 || Wa.diHPSendiri()) {
+                selesai(StatusKirim.TERKONFIRMASI,
+                    "WhatsApp mengirim tanda terima untuk Status ini. Dituju ke sekitar $jumlah kontak; $n kontak mengonfirmasi" +
+                        if (Wa.diHPSendiri()) ", dan perangkat tertaut Anda juga mengonfirmasi." else ".")
+            } else {
+                selesai(StatusKirim.PERLU_DICEK,
+                    "Server WhatsApp menerima permintaan pengiriman, tetapi belum ada tanda terima yang cocok dalam 60 detik. Ini belum membuktikan Status gagal atau berhasil tampil.\nBuka WhatsApp > Pembaruan > Status saya dan periksa apakah foto/video sudah muncul. Jangan kirim ulang sebelum memeriksa agar tidak terjadi Status ganda.\nPerkiraan penerima: $jumlah kontak.")
+            }
         } catch (e: Throwable) {
-            selesai(false, pesanGalat(e))
+            selesai(StatusKirim.GAGAL, pesanGalat(e))
         }
     }
 }

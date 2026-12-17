@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"net/http"
 	"os"
 	"sync"
 	"time"
@@ -191,6 +190,12 @@ func Send(path string, thumb []byte, caption string, video bool, w, h, secs int3
 	if err != nil {
 		return 0, err
 	}
+	if len(data) == 0 {
+		return 0, errors.New("file media kosong")
+	}
+	if w <= 0 || h <= 0 {
+		return 0, fmt.Errorf("dimensi media tidak valid: %dx%d", w, h)
+	}
 	kind := whatsmeow.MediaImage
 	if video {
 		kind = whatsmeow.MediaVideo
@@ -211,24 +216,32 @@ func Send(path string, thumb []byte, caption string, video bool, w, h, secs int3
 			continue
 		}
 		lapor(75, "Memeriksa unggahan...")
+		// Pastikan metadata yang dikembalikan server lengkap sebelum membuat pesan.
+		// Upload() menghitung hash dan menggunakannya dalam proses unggah;
+		// URL media tidak perlu diuji dengan GET terpisah karena URL itu bukan endpoint
+		// publik yang bisa dipakai sebagai bukti bahwa status akan tampil.
+		if u.URL == "" || u.DirectPath == "" {
+			verr = errors.New("server unggahan tidak mengembalikan URL atau direct path media")
+			time.Sleep(time.Duration(try+1) * 2 * time.Second)
+			continue
+		}
+		if len(u.MediaKey) != 32 || len(u.FileSHA256) != 32 || len(u.FileEncSHA256) != 32 || u.FileLength != uint64(len(data)) {
+			verr = errors.New("metadata kriptografi atau ukuran file dari server unggahan tidak valid")
+			time.Sleep(time.Duration(try+1) * 2 * time.Second)
+			continue
+		}
 		if video {
 			// whatsmeow membuat StreamingSidecar saat mengunggah MediaVideo.
-			// Field ini harus ikut dikirim agar WhatsApp dapat memproses dan memutar video.
+			// Field ini wajib ikut dikirim agar WhatsApp dapat memproses video.
 			if len(u.StreamingSidecar) == 0 {
 				return 0, errors.New("metadata streaming video kosong; status tidak dikirim")
 			}
-			if w <= 0 || h <= 0 || secs <= 0 {
-				return 0, fmt.Errorf("metadata video tidak valid: ukuran %dx%d, durasi %d detik", w, h, secs)
+			if secs <= 0 {
+				return 0, fmt.Errorf("durasi video tidak valid: %d detik", secs)
 			}
 			m.VideoMessage = &waE2E.VideoMessage{URL: &u.URL, DirectPath: &u.DirectPath, MediaKey: u.MediaKey, FileEncSHA256: u.FileEncSHA256, FileSHA256: u.FileSHA256, FileLength: &u.FileLength, Mimetype: proto.String("video/mp4"), MediaKeyTimestamp: proto.Int64(time.Now().Unix()), Caption: &caption, JPEGThumbnail: thumb, Seconds: proto.Uint32(uint32(secs)), Width: proto.Uint32(uint32(w)), Height: proto.Uint32(uint32(h)), StreamingSidecar: u.StreamingSidecar}
 		} else {
 			m.ImageMessage = &waE2E.ImageMessage{URL: &u.URL, DirectPath: &u.DirectPath, MediaKey: u.MediaKey, FileEncSHA256: u.FileEncSHA256, FileSHA256: u.FileSHA256, FileLength: &u.FileLength, Mimetype: proto.String("image/jpeg"), MediaKeyTimestamp: proto.Int64(time.Now().Unix()), Caption: &caption, JPEGThumbnail: thumb, Width: proto.Uint32(uint32(w)), Height: proto.Uint32(uint32(h))}
-		}
-		// Cek ringan (1 byte) bahwa file ada di server, tanpa mengunduh ulang seluruhnya.
-		if err = adaDiServer(u.URL); err != nil {
-			verr = errors.New("unggahan tidak bisa diverifikasi: " + err.Error())
-			time.Sleep(time.Duration(try+1) * 2 * time.Second)
-			continue
 		}
 		verr = nil
 		break
@@ -249,28 +262,6 @@ func Send(path string, thumb []byte, caption string, video bool, w, h, secs int3
 	return jumlah, nil
 }
 
-// adaDiServer hanya gagal bila server jelas menyatakan file tidak ada.
-func adaDiServer(url string) error {
-	ctx, cancel := context.WithTimeout(bg, 15*time.Second)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return nil
-	}
-	req.Header.Set("Origin", "https://web.whatsapp.com")
-	req.Header.Set("Referer", "https://web.whatsapp.com/")
-	req.Header.Set("Range", "bytes=0-0")
-	res, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return nil
-	}
-	res.Body.Close()
-	if res.StatusCode == http.StatusNotFound || res.StatusCode == http.StatusGone {
-		return errors.New("file tidak ditemukan di server")
-	}
-	return nil
-}
-
 // siapkanPenerima memastikan ada kontak yang akan menerima status. Tanpa daftar
 // kontak, status hanya terkirim ke diri sendiri walaupun server menjawab berhasil.
 func siapkanPenerima(c *whatsmeow.Client) (int32, error) {
@@ -280,11 +271,20 @@ func siapkanPenerima(c *whatsmeow.Client) (int32, error) {
 	if err != nil {
 		return 0, fmt.Errorf("tidak bisa membaca privasi status: %w", err)
 	}
+	if len(priv) == 0 {
+		return 0, errors.New("pengaturan privasi Status kosong; buka WhatsApp dan periksa privasi Status")
+	}
 	if priv[0].Type == types.StatusPrivacyTypeWhitelist {
 		if len(priv[0].List) == 0 {
 			return 0, errors.New("tidak ada penerima: privasi status WhatsApp diatur ke daftar yang kosong")
 		}
 		return int32(len(priv[0].List)), nil
+	}
+	blacklist := make(map[types.JID]struct{}, len(priv[0].List))
+	if priv[0].Type == types.StatusPrivacyTypeBlacklist {
+		for _, jid := range priv[0].List {
+			blacklist[jid] = struct{}{}
+		}
 	}
 	hitung := func() (int32, error) {
 		semua, err := c.Store.Contacts.GetAllContacts(ctx)
@@ -292,10 +292,14 @@ func siapkanPenerima(c *whatsmeow.Client) (int32, error) {
 			return 0, err
 		}
 		var n int32
-		for _, k := range semua {
-			if k.FullName != "" {
-				n++
+		for jid, kontak := range semua {
+			if kontak.FullName == "" {
+				continue
 			}
+			if _, dikecualikan := blacklist[jid]; dikecualikan {
+				continue
+			}
+			n++
 		}
 		return n, nil
 	}
@@ -304,7 +308,7 @@ func siapkanPenerima(c *whatsmeow.Client) (int32, error) {
 		return 0, err
 	}
 	if n == 0 {
-		// Kontak belum tersinkron: minta ulang dari WhatsApp.
+		// Kontak mungkin belum tersinkron: minta ulang dari WhatsApp.
 		serr := c.FetchAppState(ctx, appstate.WAPatchCriticalUnblockLow, true, false)
 		if n, err = hitung(); err != nil {
 			return 0, err
@@ -313,7 +317,7 @@ func siapkanPenerima(c *whatsmeow.Client) (int32, error) {
 			if serr != nil {
 				return 0, fmt.Errorf("tidak ada penerima: kontak gagal disinkronkan (%v)", serr)
 			}
-			return 0, errors.New("tidak ada penerima: daftar kontak kosong")
+			return 0, errors.New("tidak ada penerima: daftar kontak WhatsApp kosong atau semua kontak dikecualikan")
 		}
 	}
 	return n, nil
@@ -322,39 +326,50 @@ func siapkanPenerima(c *whatsmeow.Client) (int32, error) {
 var (
 	rmu      sync.Mutex
 	rid      types.MessageID
-	rKontak  = map[string]bool{}
+	rKontak  = map[types.JID]bool{}
 	rSendiri bool
-	rUser    = map[string]bool{}
+	rUser    = map[types.JID]bool{}
 )
 
 func mulaiCatat(c *whatsmeow.Client, id types.MessageID) {
 	rmu.Lock()
 	defer rmu.Unlock()
-	rid, rKontak, rSendiri = id, map[string]bool{}, false
-	rUser = map[string]bool{c.Store.ID.User: true, c.Store.LID.User: true}
+	rid, rKontak, rSendiri = id, map[types.JID]bool{}, false
+	rUser = map[types.JID]bool{}
+	if c.Store.ID != nil {
+		rUser[c.Store.ID.ToNonAD()] = true
+	}
+	if !c.Store.LID.IsEmpty() {
+		rUser[c.Store.LID.ToNonAD()] = true
+	}
 }
 
-// catat menghitung HP yang mengonfirmasi menerima status terakhir.
+// catat menghitung tanda terima untuk ID status yang sedang dikirim.
+// Receipt tanpa ID tidak boleh dianggap cocok karena dapat berasal dari status lama.
 func catat(r *events.Receipt) {
-	if r.Chat != types.StatusBroadcastJID || r.Type == types.ReceiptTypeRetry {
+	if r == nil || r.Chat != types.StatusBroadcastJID || r.Type == types.ReceiptTypeRetry || r.Sender.IsEmpty() {
 		return
 	}
 	rmu.Lock()
 	defer rmu.Unlock()
-	cocok := false
-	for _, id := range r.MessageIDs {
-		// ID kosong muncul pada tanda terima gabungan untuk status.
-		if id == rid || id == "" {
-			cocok = true
-		}
-	}
-	if !cocok || rid == "" {
+	if rid == "" {
 		return
 	}
-	if rUser[r.Sender.User] {
+	cocok := false
+	for _, id := range r.MessageIDs {
+		if id == rid {
+			cocok = true
+			break
+		}
+	}
+	if !cocok {
+		return
+	}
+	sender := r.Sender.ToNonAD()
+	if rUser[sender] {
 		rSendiri = true
 	} else {
-		rKontak[r.Sender.User] = true
+		rKontak[sender] = true
 	}
 }
 

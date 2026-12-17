@@ -1342,23 +1342,33 @@ class MainActivity : Activity(), wa.Events {
         try {
             if (Build.VERSION.SDK_INT >= 26) startForegroundService(i) else startService(i)
         } catch (e: Throwable) {
-            Kirim.akhir(false, "Tidak bisa memulai pengiriman: ${e.message}")
+            Kirim.akhir(StatusKirim.GAGAL, "Tidak bisa memulai pengiriman: ${e.message}")
         }
         tampilProgres()
     }
 
-    private fun hasil(ok: Boolean, s: String) {
+    private fun hasil(status: StatusKirim, s: String) {
         info.text = s
         info.setTextColor(Color.WHITE)
         info.maxLines = 5
         info.textSize = 17f
         info.typeface = Typeface.DEFAULT_BOLD
-        info.background = bulat(if (ok) hijau else merah, 24)
+        val warna = when (status) {
+            StatusKirim.TERKONFIRMASI -> hijau
+            StatusKirim.GAGAL -> merah
+            StatusKirim.PERLU_DICEK -> Color.parseColor("#9A6700")
+        }
+        info.background = bulat(warna, 24)
         info.setPadding(d(16), d(12), d(16), d(12))
         info.scaleX = 0.9f; info.scaleY = 0.9f
         info.animate().scaleX(1f).scaleY(1f).setDuration(260).setInterpolator(android.view.animation.OvershootInterpolator(3f)).start()
         Toast.makeText(this, s.lines().first(), Toast.LENGTH_LONG).show()
-        getar(if (ok) longArrayOf(0, 70, 90, 70) else longArrayOf(0, 350))
+        val pola = when (status) {
+            StatusKirim.TERKONFIRMASI -> longArrayOf(0, 70, 90, 70)
+            StatusKirim.GAGAL -> longArrayOf(0, 350)
+            StatusKirim.PERLU_DICEK -> longArrayOf(0, 120)
+        }
+        getar(pola)
     }
 
     @Suppress("DEPRECATION")
