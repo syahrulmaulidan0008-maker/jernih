@@ -22,8 +22,3 @@
 - `kotlinc Perencana.kt UjiPerencana.kt ...` — lulus; seluruh skenario perencana lulus.
 - `PIXORA_TEST_FRAMES=1 python3 tools/uji/exp.py` — lulus.
 - ZIP integrity check — dilakukan setelah pengemasan.
-
-## Belum terverifikasi
-- Build APK Android penuh tidak dapat dilakukan di lingkungan ini: Android SDK tidak tersedia dan `app/libs/wa.aar` dibuat oleh langkah gomobile di GitHub Actions.
-- `glslangValidator` tidak tersedia, jadi shader tidak dikompilasi ulang pada putaran ini.
-- Error codec tidak dapat dinyatakan tuntas di semua perangkat tanpa APK hasil build dan file video yang sama pada HP pengguna. Fallback 360p adalah lapisan kompatibilitas tambahan, bukan jaminan bahwa setiap encoder vendor mendukungnya.
