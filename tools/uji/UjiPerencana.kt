@@ -59,6 +59,4 @@ fun main() {
     val fourK = Perencana.Sumber("video/mp4", "video/avc", "audio/mp4a-latm", 2160, 3840, 30f, 20.0, 12_000_000L)
     check(!Perencana.bolehPertahankanAsli(fourK, 32, 0, 0, true, true, true))
     println("PASS: planner, original-preservation gates, FPS and no-auto-upscale scenarios")
-    val lamaBps = 16*1048576.0*8*0.92/60 - 128000
-    println("Rekonstruksi lama 1080p60: %.2f Mbps".format(lamaBps/1e6))
 }

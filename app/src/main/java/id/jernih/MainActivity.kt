@@ -61,6 +61,7 @@ import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.ChannelMixingAudioProcessor
 import androidx.media3.common.audio.ChannelMixingMatrix
 import androidx.media3.effect.FrameDropEffect
+import androidx.media3.effect.Presentation
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.DefaultEncoderFactory
@@ -80,6 +81,7 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 import wa.Wa
 
+@OptIn(androidx.media3.common.util.UnstableApi::class)
 class MainActivity : Activity(), wa.Events {
     private lateinit var host: FrameLayout
     private lateinit var isi: FrameLayout
@@ -815,7 +817,6 @@ class MainActivity : Activity(), wa.Events {
         val a = atur
         val k = if (vW > 0) rencana().kekuatan else 1f
         vDeblok?.kekuatan = kuatDeblok(a)
-        vDeblok?.kekuatan = kuatDeblok(a).coerceAtLeast(0.02f)
         vEfek?.let { it.tajam = a.tajam / 100f * 2.0f * k; it.noise = min(1f, a.noise / 100f + (1f - k) * 0.15f); it.kontras = a.kontras / 100f * 0.4f; it.warna = a.warna / 100f * 0.6f; it.detail = a.detail / 100f * 1.3f * k }
     }
 
@@ -924,6 +925,22 @@ class MainActivity : Activity(), wa.Events {
             audioAsli = !asliMute && volAsli >= 100,
             klipUtuh = klipUtuh
         )
+    }
+
+    /** Rincian error ekspor, termasuk penyebab terdalam yang biasanya disembunyikan pesan Media3. */
+    private fun rincianGalatEkspor(e: Throwable): String {
+        android.util.Log.e("PixoraExport", "Ekspor video gagal", e)
+        val bagian = LinkedHashSet<String>()
+        var saat: Throwable? = e
+        var kedalaman = 0
+        while (saat != null && kedalaman < 7) {
+            val pesan = (saat.message ?: saat.javaClass.simpleName)
+                .replace('\n', ' ').replace('\r', ' ').trim()
+            if (pesan.isNotEmpty()) bagian.add("${saat.javaClass.simpleName}: $pesan")
+            saat = saat.cause
+            kedalaman++
+        }
+        return bagian.joinToString(" <- ").ifBlank { e.javaClass.simpleName }.take(420)
     }
 
     private fun ramah(e: Throwable): String {
@@ -1281,19 +1298,34 @@ class MainActivity : Activity(), wa.Events {
         // memproses frame yang akan dibuang dan bit per frame cukup untuk tampil HD.
         val batasFps = rc.fps
         val fx = ArrayList<Effect>()
-        if (fpsIdx != Perencana.FPS_ASLI && (fpsAsli <= 0f || fpsAsli > batasFps + 1f)) {
-            // Kelipatan bulat (120 ke 60, 60 ke 30): ambil tiap frame ke-n supaya ritme gerak rata
-            // dan tidak patah-patah. Rasio tidak bulat (mis. 90 ke 60) memakai penurun frame bawaan.
-            val rasio = if (fpsAsli > 0f) fpsAsli / batasFps else 0f
-            val n = Math.round(rasio)
-            if (n >= 2 && Math.abs(rasio - n) < 0.08f * n) fx.add(FrameDropEffect.createSimpleFrameDropEffect(fpsAsli, batasFps))
-            else fx.add(FrameDropEffect.createDefaultFrameDropEffect(batasFps))
+        if (!cadangan) {
+            if (fpsIdx != Perencana.FPS_ASLI && (fpsAsli <= 0f || fpsAsli > batasFps + 1f)) {
+                // Kelipatan bulat (120 ke 60, 60 ke 30): ambil tiap frame ke-n supaya ritme gerak rata
+                // dan tidak patah-patah. Rasio tidak bulat (mis. 90 ke 60) memakai penurun frame bawaan.
+                val rasio = if (fpsAsli > 0f) fpsAsli / batasFps else 0f
+                val n = Math.round(rasio)
+                if (n >= 2 && Math.abs(rasio - n) < 0.08f * n) fx.add(FrameDropEffect.createSimpleFrameDropEffect(fpsAsli, batasFps))
+                else fx.add(FrameDropEffect.createDefaultFrameDropEffect(batasFps))
+            }
+            // Jalur normal: deblocking -> skala -> enhancement.
+            fx.add(DeblokEffect(kuatDeblok(atur)))
+            fx.add(SkalaEffect(rc.resolusi, true))
+            fx.add(efek(atur, rc.kekuatan))
+        } else {
+            // Jalur kompatibilitas hanya menggunakan efek bawaan Media3, bukan shader kustom Pixora.
+            // Presentation mempertahankan rasio aspek dan membulatkan sisi yang dihitung ke genap.
+            if (fpsIdx != Perencana.FPS_ASLI && (fpsAsli <= 0f || fpsAsli > batasFps + 1f)) {
+                fx.add(FrameDropEffect.createDefaultFrameDropEffect(batasFps))
+            }
+            if (vW > 0 && vH > 0 && min(vW, vH) > rc.resolusi) {
+                val skalaAman = rc.resolusi.toFloat() / min(vW, vH).toFloat()
+                val lebarAman = max(2, (vW * skalaAman).roundToInt() / 2 * 2)
+                val tinggiAman = max(2, (vH * skalaAman).roundToInt() / 2 * 2)
+                fx.add(Presentation.createForWidthAndHeight(
+                    lebarAman, tinggiAman, Presentation.LAYOUT_STRETCH_TO_FIT
+                ))
+            }
         }
-        // Filter area (bukan bilinear) supaya 4K ke 720p tidak menyisakan aliasing, lalu penjernih di ukuran akhir.
-        // Urutan: hapus kotak di ukuran sumber, ubah ukuran (bikubik bila diperbesar), baru dijernihkan.
-        fx.add(DeblokEffect(kuatDeblok(atur)))
-        fx.add(SkalaEffect(rc.resolusi, true))
-        fx.add(efek(atur, rc.kekuatan))
         val main = EditedMediaItem.Builder(item)
             .setEffects(Effects(if (asliMute) listOf() else volume(volAsli / 100f), fx))
             .setRemoveAudio(asliMute).build()
@@ -1404,11 +1436,20 @@ class MainActivity : Activity(), wa.Events {
                 }
                 override fun onError(c: Composition, r: ExportResult, e: ExportException) {
                     jalan = false; trafo = null; sibuk = false
+                    val detailGalat = rincianGalatEkspor(e)
                     if (!cadangan) {
-                        note("Proses gagal, mencoba cara lain...")
-                        resIdx = Perencana.RES_720; fpsIdx = if (fpsIdx == Perencana.FPS_ASLI) Perencana.FPS_OTOMATIS else fpsIdx; tampilTab()
-                        exportVideo(startUs, lenMs, pratinjau, ulang, true)
-                    } else { kirimSetelah = false; beres(); note("Gagal: ${e.message}") }
+                        note("Pemrosesan frame/GPU tidak cocok di perangkat ini. Pixora mencoba ekspor kompatibilitas tanpa filter GPU. Detail: ${detailGalat.take(170)}")
+                        resIdx = Perencana.RES_720
+                        fpsIdx = if (fpsIdx == Perencana.FPS_ASLI) Perencana.FPS_OTOMATIS else fpsIdx
+                        tampilTab()
+                        // Paksa encode dan matikan seluruh efek video pada percobaan cadangan.
+                        // Fallback lama hanya menurunkan resolusi tetapi mengulang shader yang sama.
+                        exportVideo(startUs, lenMs, pratinjau, ulang, true, paksaEncode = true)
+                    } else {
+                        kirimSetelah = false
+                        beres()
+                        note("Ekspor kompatibilitas gagal juga. Detail teknis: $detailGalat")
+                    }
                 }
             }).build()
         trafo = t
@@ -1445,7 +1486,8 @@ class MainActivity : Activity(), wa.Events {
         })
         note("Memproses video...")
         try { t.start(komposisi, f.absolutePath) } catch (e: Throwable) {
-            kirimSetelah = false; beres(); note("Gagal: ${e.message}")
+            val detailGalat = rincianGalatEkspor(e)
+            kirimSetelah = false; beres(); note("Gagal memulai ekspor. Detail teknis: $detailGalat")
         }
     }
 

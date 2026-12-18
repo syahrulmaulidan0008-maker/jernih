@@ -196,30 +196,6 @@ void main() {
   vec3 halus = jumlah / max(bobot, 0.0001);
   hasil = mix(hasil, halus, 0.10 * kuat);
   gl_FragColor = vec4(clamp(hasil, 0.0, 1.0), 1.0);
-uniform float uKuat;
-varying vec2 vTexSamplingCoord;
-float lum(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
-void main() {
-  vec2 p = vTexSamplingCoord;
-  vec3 c = texture2D(uTexSampler, p).rgb;
-  float yc = lum(c);
-  // Bilateral 5x5: bobot spasial Gauss dikalikan bobot kemiripan luma. Langkah di bawah ~sigma dianggap
-  // balok kompresi dan diratakan, langkah besar dianggap tepi objek dan dipertahankan.
-  float sigma = 0.02 + 0.06 * uKuat;
-  vec3 acc = vec3(0.0);
-  float ws = 0.0;
-  for (int j = -2; j <= 2; j++) {
-    for (int i = -2; i <= 2; i++) {
-      vec3 q = texture2D(uTexSampler, p + vec2(float(i), float(j)) * uTexel).rgb;
-      float d = lum(q) - yc;
-      float r2 = float(i * i + j * j);
-      float w = exp(-r2 * 0.28) * exp(-(d * d) / (2.0 * sigma * sigma));
-      acc += q * w;
-      ws += w;
-    }
-  }
-  vec3 f = acc / max(ws, 0.0001);
-  gl_FragColor = vec4(clamp(mix(c, f, clamp(uKuat * 1.25, 0.0, 1.0)), 0.0, 1.0), 1.0);
 }
 """
 

@@ -1,3 +1,28 @@
+# Pixora 3.8.1 - Perbaikan Video Frame Processing Error
+
+## Penyebab yang berhasil diidentifikasi pada kode
+
+- Mekanisme cadangan 3.8 menurunkan resolusi/FPS, tetapi tetap menambahkan `DeblokEffect`, `SkalaEffect`, dan `JernihEffect`. Jika kegagalan berasal dari shader/driver OpenGL, percobaan kedua akan mengulang jalur yang sama dan berpotensi gagal lagi.
+- Pesan `ExportException.message` saja tidak cukup untuk diagnosis karena penyebab terdalam dapat berada di `cause`.
+
+## Perubahan 3.8.1
+
+- Fallback kini mematikan shader kustom Pixora dan tidak lagi memakai `DeblokEffect`, `SkalaEffect`, atau `JernihEffect` pada percobaan kedua.
+- Fallback menggunakan `Presentation` bawaan Media3 untuk downscale dengan rasio aspek dipertahankan dan dimensi genap, serta `FrameDropEffect` bawaan jika cadence perlu diturunkan.
+- HDR fallback tetap memakai tone-mapping melalui MediaCodec, bukan jalur OpenGL.
+- Error diekspos lebih rinci: logcat menggunakan tag `PixoraExport` dan pesan aplikasi memuat rantai exception/cause.
+- VersionName `3.8.1`, versionCode `18`.
+
+## Pengujian
+
+- `tools/uji/UjiPerencana.kt`: lulus untuk no-upscale otomatis, prioritas FPS, batas ukuran, dan syarat original-preservation.
+- `tools/uji/UjiFallbackFrame.py`: lulus; memverifikasi jalur fallback tidak lagi menyertakan shader kustom dan mencatat penyebab error terdalam.
+- API `Presentation.createForWidthAndHeight` serta `LAYOUT_STRETCH_TO_FIT` diverifikasi terhadap source Media3 tag 1.5.1.
+- Pemeriksaan sintaks mandiri Kotlin tidak menemukan diagnostic parser, tetapi kompilasi penuh Android belum dapat dilakukan di lingkungan ini karena Android SDK, Gradle, dan `app/libs/wa.aar` tidak tersedia.
+- Belum diuji pada HP pengguna; keberhasilan fallback di perangkat nyata belum dapat dijamin. Jika fallback masih gagal, pesan baru akan menyertakan detail `cause` untuk diagnosis lanjutan.
+
+---
+
 # Pixora 3.8 - Original Preservation dan kelancaran gerak
 
 Tujuan revisi: video perangkat yang sudah bagus tidak diproses ulang tanpa alasan; jika encode ulang diperlukan, Pixora memprioritaskan cadence/FPS sumber dan menurunkan resolusi lebih dahulu. WhatsApp tetap dapat melakukan kompresi ulang pada Status, sehingga kualitas akhir di WhatsApp tidak dapat dijamin identik dengan file sumber.
