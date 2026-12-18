@@ -20,7 +20,7 @@ class PemisahView(ctx: Context, private val efek: JernihEffect) : View(ctx) {
     private val putih = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
     private val bayang = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(70, 0, 0, 0) }
     private val panah = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#0A47D6"); style = Paint.Style.STROKE; strokeWidth = dp(2.4f)
+        color = Tema.aksen; style = Paint.Style.STROKE; strokeWidth = dp(2.4f)
         strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
     }
     private val kapsul = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -40,8 +40,8 @@ class PemisahView(ctx: Context, private val efek: JernihEffect) : View(ctx) {
             val b = Path(); b.moveTo(x + dp(3f), h / 2f - dp(6f)); b.lineTo(x + dp(9f), h / 2f); b.lineTo(x + dp(3f), h / 2f + dp(6f))
             c.drawPath(a, panah); c.drawPath(b, panah)
             kapsul.color = Color.parseColor("#E6FFFFFF")
-            tulis(c, "Sebelum", dp(10f), dp(10f), Color.parseColor("#0A2A5E"))
-            kapsul.color = Color.parseColor("#0A47D6")
+            tulis(c, "Sebelum", dp(10f), dp(10f), Tema.ink0)
+            kapsul.color = Tema.aksen
             tulis(c, "Sesudah", w - dp(10f) - huruf.measureText("Sesudah") - dp(24f), dp(10f), Color.WHITE)
         }
         if (!memutar) {

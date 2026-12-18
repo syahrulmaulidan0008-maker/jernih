@@ -67,6 +67,11 @@ object Periksa {
         }
         if (fps > 60.5f) warn.add("Frame rate ${"%.0f".format(fps)} fps tinggi; pilih Seimbang atau 30 fps bila pemutaran di HP penerima tersendat")
         if (!Faststart.moovDiDepan(f)) warn.add("Data pemutaran belum di depan file")
+        if (durMs > 0 && w > 0 && h > 0 && fps > 0f) {
+            val bps = f.length() * 8.0 / (durMs / 1000.0)
+            val bpp = bps / (w.toDouble() * h * fps)
+            if (bpp < 0.045) warn.add("Bit per piksel rendah (${"%.3f".format(bpp)}); hasil bisa berbintik. Pilih 30 fps, batas 32 MB, atau klip lebih pendek")
+        }
         val mb = f.length() / 1048576.0
         if (batasMb > 0 && f.length() > batasMb * 1048576L) kritis.add("Ukuran ${"%.1f".format(mb)} MB melebihi batas $batasMb MB")
         val ringkas = "H.264 ${w}x$h, ${"%.0f".format(fps)} fps, ${"%.1f".format(mb)} MB, ${durMs / 1000} dtk"

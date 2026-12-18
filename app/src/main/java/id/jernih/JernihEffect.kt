@@ -11,11 +11,32 @@ import androidx.media3.effect.GlEffect
 import androidx.media3.effect.GlShaderProgram
 import kotlin.math.max
 
-/** Penajam dan peredam noise video di GPU, dijalankan pada setiap frame setelah diubah ukurannya. */
+/**
+ * Penjernih video di GPU: peredam noise yang menjaga tepi, lalu penajam adaptif kontras (gaya CAS).
+ *
+ * Berbeda dari unsharp mask biasa, penajam ini tidak pernah melampaui nilai terendah dan tertinggi
+ * di sekitar piksel, sehingga tidak menimbulkan halo di tepi objek. Halo dan bintik itulah yang
+ * diubah encoder H.264 menjadi balok kasar pada bitrate rendah.
+ *
+ * Nilai masukan memakai skala lama supaya pemanggil tidak berubah: tajam 0..2, noise 0..1,
+ * kontras 0..0,4, warna 0..0,6, detail 0..1,3.
+ */
 class JernihEffect(@Volatile var tajam: Float, @Volatile var noise: Float, @Volatile var kontras: Float, @Volatile var warna: Float, @Volatile var detail: Float = 0f) : GlEffect {
     /** Garis sebelum/sesudah untuk pratinjau (0..1). Nilai negatif berarti mati. */
     @Volatile var split: Float = -1f
     override fun toGlShaderProgram(context: Context, useHdr: Boolean): GlShaderProgram = JernihProgram(this, useHdr)
+}
+
+/**
+ * Mengecilkan frame dengan filter area (bukan bilinear biasa). Bilinear hanya merata-ratakan 2x2 piksel,
+ * jadi mengecilkan 4K ke 720p menyisakan aliasing: tekstur halus berkedip dan tepi bergerigi.
+ *
+ * Ukuran dihitung dari frame yang benar-benar masuk (sisi pendek menjadi [sisiPendek], rasio aspek
+ * dipertahankan, ukuran genap) dan tidak pernah memperbesar. Rumusnya sama dengan [Perencana].
+ */
+class SkalaEffect(private val sisiPendek: Int) : GlEffect {
+    override fun toGlShaderProgram(context: Context, useHdr: Boolean): GlShaderProgram = SkalaProgram(sisiPendek, useHdr)
+    override fun isNoOp(inputWidth: Int, inputHeight: Int): Boolean = minOf(inputWidth, inputHeight) <= sisiPendek
 }
 
 private const val VERT = """#version 100
@@ -27,6 +48,35 @@ void main() {
   gl_Position = uTransformationMatrix * aFramePosition;
   vec4 texturePosition = vec4(aFramePosition.x * 0.5 + 0.5, aFramePosition.y * 0.5 + 0.5, 0.0, 1.0);
   vTexSamplingCoord = (uTexTransformationMatrix * texturePosition).xy;
+}
+"""
+
+private const val FRAG_SKALA = """#version 100
+precision highp float;
+uniform sampler2D uTexSampler;
+uniform vec2 uSrcTexel;
+uniform vec2 uRasio;
+varying vec2 vTexSamplingCoord;
+void main() {
+  vec2 p = vTexSamplingCoord;
+  if (uRasio.x < 1.3 && uRasio.y < 1.3) {
+    gl_FragColor = vec4(texture2D(uTexSampler, p).rgb, 1.0);
+    return;
+  }
+  vec3 acc = vec3(0.0);
+  float ws = 0.0;
+  for (int j = 0; j < 4; j++) {
+    float fy = float(j) - 1.5;
+    float wy = (j == 0 || j == 3) ? 1.0 : 2.0;
+    for (int i = 0; i < 4; i++) {
+      float fx = float(i) - 1.5;
+      float wx = (i == 0 || i == 3) ? 1.0 : 2.0;
+      vec2 o = vec2(fx * uRasio.x * 0.25, fy * uRasio.y * 0.25) * uSrcTexel;
+      acc += texture2D(uTexSampler, p + o).rgb * (wx * wy);
+      ws += wx * wy;
+    }
+  }
+  gl_FragColor = vec4(acc / ws, 1.0);
 }
 """
 
@@ -42,46 +92,57 @@ uniform float uSplit;
 uniform float uDetail;
 varying vec2 vTexSamplingCoord;
 float lum(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
+vec3 tex(vec2 q) { return texture2D(uTexSampler, q).rgb; }
+float coring(float d, float t) { return d > t ? d - t : (d < -t ? d + t : 0.0); }
 void main() {
   vec2 p = vTexSamplingCoord;
   float dx = uTexel.x;
   float dy = uTexel.y;
-  vec3 c  = texture2D(uTexSampler, p).rgb;
+  vec3 c = tex(p);
   if (uSplit >= 0.0) {
     if (abs(p.x - uSplit) < dx * 1.5) { gl_FragColor = vec4(1.0, 1.0, 1.0, 1.0); return; }
     if (p.x < uSplit) { gl_FragColor = vec4(c, 1.0); return; }
   }
-  vec3 n  = texture2D(uTexSampler, p + vec2(0.0, -dy)).rgb;
-  vec3 s  = texture2D(uTexSampler, p + vec2(0.0, dy)).rgb;
-  vec3 e  = texture2D(uTexSampler, p + vec2(dx, 0.0)).rgb;
-  vec3 w  = texture2D(uTexSampler, p + vec2(-dx, 0.0)).rgb;
-  vec3 nw = texture2D(uTexSampler, p + vec2(-dx, -dy)).rgb;
-  vec3 ne = texture2D(uTexSampler, p + vec2(dx, -dy)).rgb;
-  vec3 sw = texture2D(uTexSampler, p + vec2(-dx, dy)).rgb;
-  vec3 se = texture2D(uTexSampler, p + vec2(dx, dy)).rgb;
+  vec3 n  = tex(p + vec2(0.0, -dy));
+  vec3 s  = tex(p + vec2(0.0, dy));
+  vec3 e  = tex(p + vec2(dx, 0.0));
+  vec3 w  = tex(p + vec2(-dx, 0.0));
+  vec3 nw = tex(p + vec2(-dx, -dy));
+  vec3 ne = tex(p + vec2(dx, -dy));
+  vec3 sw = tex(p + vec2(-dx, dy));
+  vec3 se = tex(p + vec2(dx, dy));
+
+  // 1. Peredam noise yang menjaga tepi. Warna (kroma) dihaluskan lebih kuat karena mata kurang peka
+  //    padanya, dan encoder jadi menghemat bit untuk gambar yang penting.
   vec3 blur = (c * 4.0 + (n + s + e + w) * 2.0 + (nw + ne + sw + se)) / 16.0;
+  float yc = lum(c);
   float yBlur = lum(blur);
-  float edge = abs(lum(c) - yBlur);
+  float edge = abs(yc - yBlur);
   float k = uDenoise * (1.0 - smoothstep(0.015, 0.09, edge));
   vec3 base = mix(c, blur, k);
   float yBase = lum(base);
   vec3 kroma = mix(base - vec3(yBase), blur - vec3(yBlur), uDenoise * 0.7);
   base = clamp(vec3(yBase) + kroma, 0.0, 1.0);
+
+  // 2. Penajam adaptif kontras. Tidak menajamkan area rata (noise dan gradasi langit), dan batas
+  //    ambang naik mengikuti kekuatan peredam noise supaya noise tidak ikut diperkuat.
   vec3 mn = min(min(n, s), min(min(e, w), c));
   vec3 mx = max(max(n, s), max(max(e, w), c));
-  vec3 big = (c + texture2D(uTexSampler, p + vec2(4.0 * dx, 0.0)).rgb + texture2D(uTexSampler, p + vec2(-4.0 * dx, 0.0)).rgb + texture2D(uTexSampler, p + vec2(0.0, 4.0 * dy)).rgb + texture2D(uTexSampler, p + vec2(0.0, -4.0 * dy)).rgb + texture2D(uTexSampler, p + vec2(3.0 * dx, 3.0 * dy)).rgb + texture2D(uTexSampler, p + vec2(-3.0 * dx, 3.0 * dy)).rgb + texture2D(uTexSampler, p + vec2(3.0 * dx, -3.0 * dy)).rgb + texture2D(uTexSampler, p + vec2(-3.0 * dx, -3.0 * dy)).rgb) / 9.0;
-  float core = 0.012 + 0.03 * uDenoise;
-  float d1 = yBase - yBlur;
-  d1 = d1 > core ? d1 - core : (d1 < -core ? d1 + core : 0.0);
-  d1 = clamp(d1, -0.19, 0.19);
-  float gain = 1.0 - 0.5 * smoothstep(0.08, 0.19, abs(d1));
-  float d2 = yBase - lum(big);
-  d2 = d2 > 0.012 ? d2 - 0.012 : (d2 < -0.012 ? d2 + 0.012 : 0.0);
-  d2 = clamp(d2, -0.23, 0.23);
-  float dl = uSharp * gain * d1 + uDetail * d2;
-  vec3 outc = base + vec3(dl);
-  float lebar = 0.04 + 0.12 * uDetail;
-  outc = clamp(outc, mn - lebar, mx + lebar);
+  vec3 amp = sqrt(clamp(min(mn, 1.0 - mx) / max(mx, vec3(0.0001)), 0.0, 1.0));
+  float rng = lum(mx) - lum(mn);
+  float gate = smoothstep(0.012 + 0.05 * uDenoise, 0.07 + 0.10 * uDenoise, rng);
+  vec3 wgt = amp * (-0.17 * uSharp * gate);
+  vec3 outc = (base + (n + s + e + w) * wgt) / (1.0 + 4.0 * wgt);
+
+  // 3. Detail halus: kontras lokal pada skala lebih besar, lembut dan dibatasi.
+  vec3 ring = (tex(p + vec2(2.5 * dx, 0.0)) + tex(p + vec2(-2.5 * dx, 0.0)) + tex(p + vec2(0.0, 2.5 * dy)) + tex(p + vec2(0.0, -2.5 * dy))) * 0.25;
+  float d2 = coring(yBase - lum(ring), 0.010 + 0.02 * uDenoise);
+  d2 = clamp(d2, -0.10, 0.10);
+  d2 *= 1.0 - 0.5 * smoothstep(0.05, 0.10, abs(d2));
+  outc += vec3(0.55 * uDetail * d2);
+
+  // Penjaga halo: hasil tidak boleh keluar jauh dari nilai terendah/tertinggi di sekitarnya.
+  outc = clamp(outc, mn - 0.03, mx + 0.03);
   outc = clamp(outc, 0.0, 1.0);
   outc = (outc - 0.5) * (1.0 + uContrast) + 0.5;
   float l = lum(outc);
@@ -114,16 +175,67 @@ private class JernihProgram(private val e: JernihEffect, useHdr: Boolean) : Base
 
     override fun drawFrame(inputTexId: Int, presentationTimeUs: Long) {
         try {
-            // Satu texel harus selalu tepat satu piksel tekstur, termasuk sumber 4K.
+            // Satu texel harus selalu tepat satu piksel tekstur.
             gl.use()
             gl.setSamplerTexIdUniform("uTexSampler", inputTexId, 0)
             gl.setFloatsUniform("uTexel", floatArrayOf(1f / max(1, w), 1f / max(1, h)))
-            gl.setFloatUniform("uSharp", e.tajam)
-            gl.setFloatUniform("uDenoise", e.noise)
+            gl.setFloatUniform("uSharp", (e.tajam * 0.5f).coerceIn(0f, 1f))
+            gl.setFloatUniform("uDenoise", e.noise.coerceIn(0f, 1f))
             gl.setFloatUniform("uContrast", e.kontras)
             gl.setFloatUniform("uSat", e.warna)
             gl.setFloatUniform("uSplit", e.split)
-            gl.setFloatUniform("uDetail", e.detail)
+            gl.setFloatUniform("uDetail", (e.detail / 1.3f).coerceIn(0f, 1f))
+            gl.bindAttributesAndUniforms()
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+        } catch (x: GlUtil.GlException) {
+            throw VideoFrameProcessingException(x, presentationTimeUs)
+        }
+    }
+
+    override fun release() {
+        super.release()
+        try {
+            gl.delete()
+        } catch (x: GlUtil.GlException) {
+            throw VideoFrameProcessingException(x)
+        }
+    }
+}
+
+private class SkalaProgram(private val sisiPendek: Int, useHdr: Boolean) : BaseGlShaderProgram(useHdr, 1) {
+    private val gl: GlProgram = try {
+        GlProgram(VERT, FRAG_SKALA)
+    } catch (x: GlUtil.GlException) {
+        throw VideoFrameProcessingException(x)
+    }
+    private var iw = 1
+    private var ih = 1
+    private var ow = 1
+    private var oh = 1
+
+    init {
+        gl.setBufferAttribute("aFramePosition", GlUtil.getNormalizedCoordinateBounds(), GlUtil.HOMOGENEOUS_COORDINATE_VECTOR_SIZE)
+        val id = GlUtil.create4x4IdentityMatrix()
+        gl.setFloatsUniform("uTransformationMatrix", id)
+        gl.setFloatsUniform("uTexTransformationMatrix", id)
+    }
+
+    override fun configure(inputWidth: Int, inputHeight: Int): Size {
+        iw = max(1, inputWidth)
+        ih = max(1, inputHeight)
+        // Tidak pernah memperbesar, rasio aspek tetap, ukuran genap.
+        val skala = minOf(1f, sisiPendek.toFloat() / maxOf(2, minOf(iw, ih)))
+        ow = maxOf(2, (iw * skala).toInt() / 2 * 2)
+        oh = maxOf(2, (ih * skala).toInt() / 2 * 2)
+        return Size(ow, oh)
+    }
+
+    override fun drawFrame(inputTexId: Int, presentationTimeUs: Long) {
+        try {
+            gl.use()
+            gl.setSamplerTexIdUniform("uTexSampler", inputTexId, 0)
+            gl.setFloatsUniform("uSrcTexel", floatArrayOf(1f / iw, 1f / ih))
+            gl.setFloatsUniform("uRasio", floatArrayOf(iw.toFloat() / max(1, ow), ih.toFloat() / max(1, oh)))
             gl.bindAttributesAndUniforms()
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
         } catch (x: GlUtil.GlException) {

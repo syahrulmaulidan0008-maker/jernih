@@ -1,4 +1,60 @@
-# Pixora 3.4 - Catatan perubahan dan audit
+# Pixora 3.5 - Perbaikan kualitas video dan desain ulang UI Canvas
+
+## Akar masalah "video burik di Status WhatsApp"
+
+Pixora mengirim berkas lewat protokol WhatsApp apa adanya, jadi yang dilihat penerima adalah persis hasil encode Pixora.
+Penyebab burik yang ditemukan di kode 3.4:
+
+1. **Bit per piksel terlalu rendah.** Anggaran bit dihitung dari batas 16 MB dibagi durasi, tetapi resolusi dan fps dipilih
+   tanpa melihat anggaran itu. Rekonstruksi: 1080p/60 fps, 16 MB, 60 detik = 0,0155 bit/piksel; 720p/60 fps = 0,035.
+   Batas wajar H.264 di encoder HP sekitar 0,07. Di bawah itu encoder menghasilkan balok.
+2. **Pratinjau 3 detik menyesatkan.** Bitrate pratinjau dihitung dari durasi 3 detik (anggaran jauh lebih longgar),
+   sehingga pratinjau tampak bagus sementara hasil 60 detik tidak.
+3. **Penajam lama terlalu agresif untuk bitrate rendah.** Unsharp mask dengan batas overshoot hingga 16% menimbulkan
+   halo dan memperkuat butiran noise. Encoder lalu mengubahnya menjadi bintik.
+4. **Downscale bilinear.** 4K ke 720p hanya merata-ratakan 2x2 piksel sehingga menyisakan aliasing.
+5. **Keyframe tiap 1 detik** (bawaan Media3) memakan bit yang seharusnya untuk detail.
+
+(Diverifikasi dari source Media3 1.5.1: profil H.264 High sudah otomatis dipakai di API 26+, jadi itu bukan penyebabnya.)
+
+## Perubahan
+
+- `Perencana.kt` (baru): memilih resolusi (1080/720/540/480, tidak pernah memperbesar sumber) dan fps (30 atau 60) dari
+  anggaran bit, menghitung bitrate, skor kualitas, dan saran. Satu sumber kebenaran untuk pratinjau, ekspor, dan UI.
+  Pratinjau kini memakai rencana video penuh.
+- `JernihEffect.kt`: shader ditulis ulang. Peredam noise menjaga tepi, lalu penajam adaptif kontras (gaya CAS) yang tidak
+  melewati batas lokal sehingga tanpa halo, tidak menajamkan area rata, dengan ambang naik mengikuti peredam noise.
+  Kekuatan penajam dikurangi otomatis saat bit sempit. `SkalaEffect` (baru): downscale filter area 4x4 menggantikan `Presentation`.
+- `MainActivity.kt`: ekspor memakai `Perencana`; keyframe 2 detik; pilihan resolusi Otomatis/720p/1080p, fps Otomatis/Asli/30.
+  Perbaikan bug: `segarkanKualitas` tidak boleh memanggil `usang()` (akan menghapus hasil ekspor).
+- `Periksa.kt`: peringatan bila bit per piksel hasil rendah.
+- UI didesain ulang dengan Canvas (`Kanvas.kt`): latar aurora animasi (dijeda saat ekspor supaya GPU bebas), tombol, chip,
+  slider, tab, progress, gauge kualitas, lencana, ikon, logo, dan hero sebelum/sesudah, semuanya digambar dengan Canvas.
+
+## Bukti yang ada
+
+| Pemeriksaan | Hasil |
+|---|---|
+| Kompilasi Kotlin seluruh sumber (kecuali PenjernihAi/ONNX) terhadap android.jar API 34 asli | Lolos. Library Media3, `wa.aar` memakai stub tipis |
+| Validasi 3 shader dengan glslang (GLSL ES 1.00) | Lolos, kontrol negatif terdeteksi |
+| Uji JVM Perencana pada 40+ skenario | Perilaku sesuai rancangan |
+| Simulasi: kerusakan kompresi pada 1,9 Mbps, x264 tanpa B-frame, 20 frame sintetis | PSNR terhadap frame pra-encode: lama 27,3 dB, baru 30,9 dB (720p) dan 30,7 dB (540p) |
+| Perubahan luminans maksimum (p99) oleh penajam | Lama 17,5%, baru 5,7% |
+
+## Yang BELUM terverifikasi (jangan dianggap selesai)
+
+- Build APK dan jalannya di perangkat. Jalankan workflow GitHub Actions dan uji pada HP nyata.
+- Simulasi memakai x264 dan klip sintetis, bukan encoder hardware HP dan bukan video kamera asli. Arah hasilnya meyakinkan,
+  angka persisnya di HP bisa berbeda.
+- Tata letak UI belum pernah dilihat ter-render. Kemungkinan perlu penyesuaian jarak dan ukuran setelah dicoba di layar nyata.
+- Pengiriman nyata ke Status WhatsApp dan tampilan di HP penerima.
+- Model `esrgan_x4.onnx` tetap hanya untuk foto. Video belum memakai AI temporal.
+
+
+---
+
+# Catatan 3.4 (sebelumnya)
+
 
 ## Perubahan pada source
 

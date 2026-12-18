@@ -103,7 +103,7 @@ class GaleriAdapter(private val ctx: Context, var data: List<ItemGaleri>, privat
         if (v == null) {
             sel = FrameLayout(ctx)
             sel.layoutParams = AbsListView.LayoutParams(sisi, sisi)
-            sel.background = GradientDrawable().apply { setColor(Color.parseColor("#D3E2F8")); cornerRadius = 16f * dens }
+            sel.background = GradientDrawable().apply { setColor(Color.parseColor("#16213F")); cornerRadius = 16f * dens }
             val iv = ImageView(ctx).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
             sel.addView(iv, FrameLayout.LayoutParams(-1, -1))
             val lb = TextView(ctx).apply {
