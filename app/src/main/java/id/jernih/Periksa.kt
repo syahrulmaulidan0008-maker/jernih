@@ -34,7 +34,6 @@ object Periksa {
         if (mimeV.isEmpty()) kritis.add("Tidak ada jalur video di hasil")
         else if (mimeV != "video/avc") kritis.add("Codec video bukan H.264 ($mimeV)")
         if (mimeA.isNotEmpty() && mimeA != "audio/mp4a-latm") warn.add("Codec suara bukan AAC ($mimeA)")
-        if (fps > 60f) warn.add("Frame rate ${"%.0f".format(fps)} fps tinggi; WhatsApp dapat mengonversinya saat Status diunggah")
         if (w < 2 || h < 2) kritis.add("Ukuran gambar video tidak valid")
         var durMs = 0L
         try {
@@ -50,8 +49,13 @@ object Periksa {
                     if (fr == null) kritis.add("Gambar di bagian ${nama[i]} video tidak bisa dibaca")
                 }
             }
+            if (fps <= 0f && android.os.Build.VERSION.SDK_INT >= 28 && durMs > 0) {
+                val fc = m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_FRAME_COUNT)?.toFloatOrNull() ?: 0f
+                if (fc > 1f) fps = fc * 1000f / durMs
+            }
             m.release()
         } catch (e: Exception) { kritis.add("Video tidak bisa dibuka untuk diperiksa") }
+        if (fps > 60.5f) warn.add("Frame rate ${"%.0f".format(fps)} fps tinggi; pilih Seimbang atau 30 fps bila pemutaran di HP penerima tersendat")
         if (!Faststart.moovDiDepan(f)) warn.add("Data pemutaran belum di depan file")
         val mb = f.length() / 1048576.0
         if (batasMb > 0 && f.length() > batasMb * 1048576L) kritis.add("Ukuran ${"%.1f".format(mb)} MB melebihi batas $batasMb MB")

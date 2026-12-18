@@ -59,6 +59,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.ChannelMixingAudioProcessor
 import androidx.media3.common.audio.ChannelMixingMatrix
+import androidx.media3.effect.FrameDropEffect
 import androidx.media3.effect.Presentation
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.transformer.Composition
@@ -108,6 +109,9 @@ class MainActivity : Activity(), wa.Events {
     private var atur = Atur(70, 50, 25, 15, 15)
     private var autoAtur = Atur(70, 50, 25, 15, 15)
     private var resIdx = 1
+    private var fpsIdx = 0
+    private var aiIdx = 0
+    private var fpsAsli = 0f
     private var batasIdx = 0
     private var gen = 0
     private var tab = 0
@@ -152,7 +156,7 @@ class MainActivity : Activity(), wa.Events {
 
     private fun d(v: Int) = (v * resources.displayMetrics.density).toInt()
     private fun lp(w: Int, h: Int, wt: Float = 0f) = LinearLayout.LayoutParams(w, h, wt)
-    private fun bg() = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Color.parseColor("#B5D4FF"), Color.parseColor("#DCEBFF"), Color.parseColor("#F4F9FF"), Color.WHITE))
+    private fun bg() = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Color.parseColor("#D6E7FF"), Color.parseColor("#EEF5FF"), Color.parseColor("#F8FBFF"), Color.WHITE))
     private fun bulat(c: Int, r: Int, garis: Int = 0) = GradientDrawable().apply { setColor(c); cornerRadius = d(r).toFloat(); if (garis != 0) setStroke(d(1), garis) }
     private fun gradTombol(r: Int) = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(hijau2, hijau)).apply { cornerRadius = d(r).toFloat() }
     private fun efek(a: Atur) = JernihEffect(a.tajam / 100f * 2.0f, a.noise / 100f, a.kontras / 100f * 0.4f, a.warna / 100f * 0.6f, a.detail / 100f * 1.3f)
@@ -232,9 +236,9 @@ class MainActivity : Activity(), wa.Events {
             loop(v, View.TRANSLATION_X, 0f, d(dx).toFloat(), dur, 0, latar)
             loop(v, View.TRANSLATION_Y, 0f, d(dy).toFloat(), dur + 2000, 0, latar)
         }
-        satu("#995AA9FF", 340, -110, -90, 40, 30, 9000)
-        satu("#8C8FD8FF", 300, 140, 250, -34, 40, 11000)
-        satu("#807C9BFF", 320, -20, 520, 30, -30, 13000)
+        satu("#B39CC4FF", 340, 100, -100, -40, 30, 9000)
+        satu("#992F86F7", 280, -60, 160, 120, 70, 12000)
+        satu("#99C9DFFF", 320, -120, 560, 40, -30, 13000)
         host.addView(lapis, FrameLayout.LayoutParams(-1, -1))
     }
 
@@ -599,20 +603,34 @@ class MainActivity : Activity(), wa.Events {
         val sub = TextView(this).apply { text = "Perjernih dan pertajam foto dan video, lalu kirim ke Status dari satu tempat."; textSize = 14f; setTextColor(redup); setPadding(0, 0, 0, d(10)) }
         root.addView(sub, lp(-1, -2))
         val demo = FrameLayout(this).apply { background = bulat(kaca, 26, Color.WHITE); elevation = d(4).toFloat(); setPadding(d(8), d(8), d(8), d(8)) }
-        demo.addView(DemoView(this), FrameLayout.LayoutParams(-1, d(210)))
+        val dv = DemoView(this)
+        demo.addView(dv, FrameLayout.LayoutParams(-1, d(210)))
         root.addView(demo, lp(-1, -2).apply { topMargin = d(8) })
         val fl = LinearLayout(this).apply { clipChildren = false }
         listOf("Penajam", "Peredam noise", "Detail halus").forEachIndexed { i, t ->
-            val c = TextView(this).apply { text = t; textSize = 13f; typeface = Typeface.DEFAULT_BOLD; setTextColor(gelap); background = bulat(kaca, 21, Color.WHITE); setPadding(d(16), d(11), d(16), d(11)) }
+            var on = true
+            val c = TextView(this).apply {
+                text = "\u2713  $t"; textSize = 13f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.WHITE); background = gradTombol(21)
+                setPadding(d(16), d(11), d(16), d(11)); isClickable = true; isFocusable = true; contentDescription = t
+            }
+            c.setOnClickListener {
+                on = !on
+                c.text = if (on) "\u2713  $t" else t
+                c.setTextColor(if (on) Color.WHITE else gelap)
+                c.background = if (on) gradTombol(21) else bulat(kaca, 21, Color.WHITE)
+                c.pop(); dv.setEfek(i, on)
+            }
+            c.tekan()
             fl.addView(c, lp(-2, -2).apply { rightMargin = d(8) })
             loop(c, View.TRANSLATION_Y, -d(4).toFloat(), d(4).toFloat(), 1800, i * 600L)
         }
         root.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; clipChildren = false; addView(fl) }, lp(-1, -2).apply { topMargin = d(14) })
+        val tipEfek = text("Ketuk efek untuk mencoba pratinjaunya.", 12f, redup)
         root.addView(View(this), lp(1, 0, 1f))
         val b1 = button("Pilih foto") { galeri(1) }
         val b2 = button("Pilih video", false) { galeri(2) }
         val ket = text("Diproses di HP-mu. Baru diunggah saat kamu menekan Kirim.", 12f, redup)
-        masuk(listOf(atas, judul, sub, demo, b1, b2, ket))
+        masuk(listOf(atas, judul, sub, demo, tipEfek, b1, b2, ket))
     }
 
     private fun resetMedia() { cmpFile = null; out = null; volAsli = 100; asliMute = false }
@@ -696,6 +714,7 @@ class MainActivity : Activity(), wa.Events {
     private fun terapGrid() {
         val l = when (galeriFilter) { 1 -> galeriData.filter { !it.video }; 2 -> galeriData.filter { it.video }; else -> galeriData }
         gridAdapter?.data = l
+        gridAdapter?.ulang()
         gridAdapter?.notifyDataSetChanged()
         kosongTv?.text = if (l.isEmpty()) "Belum ada ${when (galeriFilter) { 1 -> "foto"; 2 -> "video"; else -> "foto atau video" }} yang bisa ditampilkan." else ""
     }
@@ -724,7 +743,7 @@ class MainActivity : Activity(), wa.Events {
             stretchMode = GridView.STRETCH_COLUMN_WIDTH
             selector = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
             adapter = adp
-            setOnItemClickListener { _, _, pos, _ -> val it = adp.data[pos]; mulaiMedia(it.uri, it.video) }
+            setOnItemClickListener { _, v, pos, _ -> val it = adp.data[pos]; adp.tandai(v) { mulaiMedia(it.uri, it.video) } }
         }
         root.addView(grid, lp(-1, 0, 1f).apply { topMargin = d(8) })
         kosongTv = text("Memuat galeri...", 13f, redup)
@@ -815,8 +834,40 @@ class MainActivity : Activity(), wa.Events {
         return Pair((vW * k).toInt() / 2 * 2, (vH * k).toInt() / 2 * 2)
     }
 
+    /** Frame rate hasil akhir sesuai pilihan: 0 seimbang (maks 60), 1 asli, 2 maks 30. */
+    private fun fpsKeluar(): Float {
+        val a = if (fpsAsli > 0f) fpsAsli else 30f
+        return when (fpsIdx) { 0 -> min(a, 60f); 2 -> min(a, 30f); else -> a }
+    }
+
+    /** Bit per frame dijaga: 30 fps = 1x, 60 fps = 1,5x, 120 fps = 2x. */
+    private fun faktorFps(): Double {
+        val f = fpsKeluar().toDouble()
+        return if (f <= 31.0) 1.0 else 1.0 + 0.5 * (Math.log(f / 30.0) / Math.log(2.0))
+    }
+
+    private fun bacaFps(u: Uri, durMs: Long, m: MediaMetadataRetriever): Float {
+        if (Build.VERSION.SDK_INT >= 28 && durMs > 0) {
+            val fc = m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_FRAME_COUNT)?.toFloatOrNull() ?: 0f
+            if (fc > 1f) return fc * 1000f / durMs
+        }
+        try {
+            val ex = android.media.MediaExtractor()
+            try {
+                ex.setDataSource(this, u, null)
+                for (i in 0 until ex.trackCount) {
+                    val fm = ex.getTrackFormat(i)
+                    if ((fm.getString(android.media.MediaFormat.KEY_MIME) ?: "").startsWith("video/") && fm.containsKey(android.media.MediaFormat.KEY_FRAME_RATE)) {
+                        return try { fm.getInteger(android.media.MediaFormat.KEY_FRAME_RATE).toFloat() } catch (e: Exception) { fm.getFloat(android.media.MediaFormat.KEY_FRAME_RATE) }
+                    }
+                }
+            } finally { ex.release() }
+        } catch (e: Exception) {}
+        return 0f
+    }
+
     private fun bitrateUntuk(durS: Double): Int {
-        val dasar = when (resIdx) { 0 -> 4_000_000; else -> 8_000_000 }
+        val dasar = (when (resIdx) { 0 -> 4_000_000; else -> 8_000_000 } * faktorFps()).toInt().coerceAtMost(20_000_000)
         val mb = when (batasIdx) { 0 -> 16; 1 -> 32; else -> 0 }
         if (mb == 0) return dasar
         val muat = mb * 1024.0 * 1024.0 * 8 * 0.92 / max(durS, 1.0) - 128_000
@@ -969,7 +1020,34 @@ class MainActivity : Activity(), wa.Events {
             resIdx = it; usang(); ukuran()
             if (isVideo && !sibuk) siapkanPemutar()
         }
+        if (!isVideo) {
+            text("Mode penjernih", 14f, gelap, col).gravity = Gravity.START
+            val tipAi = text("", 12f, redup, col)
+            tipAi.gravity = Gravity.START
+            fun tipA() {
+                tipAi.text = when (aiIdx) {
+                    1 -> "Klasik: cepat, menajamkan dan meredam noise."
+                    2 -> "AI: menambah detail pada foto sampai sekitar 1 MP. Butuh beberapa puluh detik."
+                    else -> "Otomatis: AI untuk foto sampai sekitar 1 MP, klasik untuk foto yang lebih besar."
+                }
+            }
+            tipA()
+            chips(listOf("Otomatis", "Klasik", "AI"), aiIdx, col) { aiIdx = it; usang(); tipA() }
+        }
         if (isVideo) {
+            text("Frame rate hasil", 14f, gelap, col).gravity = Gravity.START
+            val tipFps = text("", 12f, redup, col)
+            tipFps.gravity = Gravity.START
+            fun tipF() {
+                val asli = if (fpsAsli > 0f) "${"%.0f".format(fpsAsli)} fps" else "tidak terbaca"
+                tipFps.text = when (fpsIdx) {
+                    0 -> "Maksimal 60 fps. Paling seimbang untuk WhatsApp. Video asli: $asli."
+                    1 -> "Memakai fps asli ($asli) dengan bitrate lebih tinggi. File lebih besar dan lebih berat diputar."
+                    else -> "30 fps. Paling tajam, tetapi gerakan kurang mulus. Video asli: $asli."
+                }
+            }
+            tipF()
+            chips(listOf("Seimbang", "Asli", "30 fps"), fpsIdx, col) { fpsIdx = it; usang(); ukuran(); tipF() }
             text("Batas ukuran file", 14f, gelap, col).gravity = Gravity.START
             chips(listOf("16 MB", "32 MB", "Bebas"), batasIdx, col) { batasIdx = it; usang(); ukuran() }
         }
@@ -1042,10 +1120,25 @@ class MainActivity : Activity(), wa.Events {
         sibuk = true
         val a = atur
         val (w, h) = targetFoto()
-        note("Memproses foto $w x $h, tunggu sebentar...")
+        val kecil = PenjernihAi.cukupKecil(o)
+        val coba = aiIdx != 1 && kecil
+        var dipakai = false
+        note(if (coba) "Menjernihkan dengan AI, tunggu sebentar..." else "Memproses foto $w x $h, tunggu sebentar...")
         thread {
             try {
-                val r = Enhancer.jernihkan(o, a, w, h)
+                val r = if (coba) {
+                    try {
+                        val ai = PenjernihAi.jernihkan(this, o, w, h) { p -> runOnUiThread { note("Menjernihkan dengan AI $p%...") } }
+                        dipakai = true
+                        Enhancer.jernihkan(ai, Atur(25, 15, 0, a.kontras, a.warna), ai.width, ai.height)
+                    } catch (e: Throwable) { Enhancer.jernihkan(o, a, w, h) }
+                } else Enhancer.jernihkan(o, a, w, h)
+                val ket = when {
+                    dipakai -> " Dijernihkan dengan AI."
+                    aiIdx == 2 && !kecil -> " Foto terlalu besar untuk AI, memakai mode klasik."
+                    coba -> " AI tidak bisa dijalankan di HP ini, memakai mode klasik."
+                    else -> ""
+                }
                 val f = File(cacheDir, "hd.jpg")
                 f.outputStream().use { r.compress(Bitmap.CompressFormat.JPEG, 97, it) }
                 runOnUiThread {
@@ -1053,7 +1146,7 @@ class MainActivity : Activity(), wa.Events {
                     gen++
                     cmp?.set(o, r)
                     out = f
-                    note("Sudah HD $w x $h (${"%.1f".format(f.length() / 1048576.0)} MB). Cubit foto untuk memeriksa detail.")
+                    note("Sudah HD $w x $h (${"%.1f".format(f.length() / 1048576.0)} MB).$ket Cubit foto untuk memeriksa detail.")
                 }
             } catch (e: Throwable) { sibuk = false; note("Gagal: ${ramah(e)}") }
         }
@@ -1106,10 +1199,20 @@ class MainActivity : Activity(), wa.Events {
         // Jangan paksa 30 fps. Transformer mempertahankan cadence sumber bila
         // decoder/encoder perangkat mendukungnya; video 30 fps tidak diubah
         // menjadi 120 fps palsu dengan menggandakan frame.
-        val fx = listOf<Effect>(
-            Presentation.createForWidthAndHeight(w, h, Presentation.LAYOUT_SCALE_TO_FIT),
-            efek(atur)
-        )
+        // Video 120 fps dikecilkan rapi ke 60 (atau 30) fps sebelum efek berat, supaya GPU tidak
+        // memproses frame yang akan dibuang dan bit per frame cukup untuk tampil HD.
+        val batasFps = when (fpsIdx) { 0 -> 60f; 2 -> 30f; else -> 0f }
+        val fx = ArrayList<Effect>()
+        if (batasFps > 0f && (fpsAsli <= 0f || fpsAsli > batasFps + 1f)) {
+            // Kelipatan bulat (120 ke 60, 240 ke 60, 60 ke 30): ambil tiap frame ke-n supaya ritme gerak rata
+            // dan tidak patah-patah. Rasio tidak bulat (mis. 90 ke 60) memakai penurun frame bawaan.
+            val rasio = if (fpsAsli > 0f) fpsAsli / batasFps else 0f
+            val n = Math.round(rasio)
+            if (n >= 2 && Math.abs(rasio - n) < 0.08f * n) fx.add(FrameDropEffect.createSimpleFrameDropEffect(fpsAsli, batasFps))
+            else fx.add(FrameDropEffect.createDefaultFrameDropEffect(batasFps))
+        }
+        fx.add(Presentation.createForWidthAndHeight(w, h, Presentation.LAYOUT_SCALE_TO_FIT))
+        fx.add(efek(atur))
         val main = EditedMediaItem.Builder(item)
             .setEffects(Effects(if (asliMute) listOf() else volume(volAsli / 100f), fx))
             .setRemoveAudio(asliMute).build()
@@ -1172,7 +1275,7 @@ class MainActivity : Activity(), wa.Events {
                     jalan = false; trafo = null; sibuk = false
                     if (!cadangan) {
                         note("Proses gagal, mencoba cara lain...")
-                        resIdx = 0
+                        resIdx = 0; fpsIdx = if (fpsIdx == 1) 0 else fpsIdx; tampilTab()
                         exportVideo(startUs, lenMs, pratinjau, ulang, true)
                     } else { kirimSetelah = false; beres(); note("Gagal: ${e.message}") }
                 }
@@ -1181,6 +1284,7 @@ class MainActivity : Activity(), wa.Events {
         val komposisi = Composition.Builder(listOf(EditedMediaItemSequence(listOf(main), false)))
             .setHdrMode(if (cadangan) Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_MEDIACODEC else Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
             .build()
+        val batasMacet = if (fpsKeluar() > 61f) 90_000L else 45_000L
         var jejak = ""
         var bergerak = android.os.SystemClock.elapsedRealtime()
         pewaktu.post(object : Runnable {
@@ -1194,13 +1298,13 @@ class MainActivity : Activity(), wa.Events {
                 val baru = "$persen:${f.length()}"
                 if (baru != jejak) { jejak = baru; bergerak = kini }
                 // Macet 45 detik: batalkan dan ulangi otomatis, tidak perlu ditekan berkali-kali.
-                if (kini - bergerak > 45_000) {
+                if (kini - bergerak > batasMacet) {
                     jalan = false
                     try { t.cancel() } catch (e: Throwable) {}
                     trafo = null; sibuk = false
                     if (!cadangan) {
                         note("Proses macet, mengulang otomatis di 720p...")
-                        resIdx = 0
+                        resIdx = 0; fpsIdx = if (fpsIdx == 1) 0 else fpsIdx; tampilTab()
                         exportVideo(startUs, lenMs, pratinjau, ulang, true)
                     } else { kirimSetelah = false; beres(); note("Proses video macet di HP ini. Tutup aplikasi lain lalu coba lagi.") }
                     return
@@ -1230,6 +1334,7 @@ class MainActivity : Activity(), wa.Events {
         media = u; resetMedia()
         isVideo = video
         resIdx = if (video) 0 else 1
+        fpsIdx = 0; fpsAsli = 0f; aiIdx = 0
         Toast.makeText(this, "Memuat...", Toast.LENGTH_SHORT).show()
         thread {
             try {
@@ -1240,6 +1345,7 @@ class MainActivity : Activity(), wa.Events {
                     val h = m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)!!.toInt()
                     val rot = m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toInt() ?: 0
                     durUs = (m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLong() ?: 0L) * 1000
+                    fpsAsli = bacaFps(u, durUs / 1000, m)
                     m.release()
                     if (rot == 90 || rot == 270) { vW = h; vH = w } else { vW = w; vH = h }
                     tPos = 0

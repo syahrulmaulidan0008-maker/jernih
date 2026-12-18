@@ -49,4 +49,5 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer:1.5.1")
     implementation("androidx.media3:media3-common:1.5.1")
     implementation("com.google.zxing:core:3.5.3")
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.19.2")
 }

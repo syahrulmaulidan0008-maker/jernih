@@ -16,6 +16,8 @@ import android.util.Size
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.animation.DecelerateInterpolator
+import android.view.animation.OvershootInterpolator
 import android.widget.AbsListView
 import android.widget.BaseAdapter
 import android.widget.FrameLayout
@@ -74,6 +76,21 @@ class GaleriAdapter(private val ctx: Context, var data: List<ItemGaleri>, privat
     private val ex = Executors.newFixedThreadPool(3)
     private val ui = Handler(Looper.getMainLooper())
     private val dens = ctx.resources.displayMetrics.density
+    private val sudah = HashSet<Int>()
+    private var sibuk = false
+
+    /** Dipanggil saat daftar berganti agar kotak foto muncul lagi dengan animasi. */
+    fun ulang() { sudah.clear(); sibuk = false }
+
+    /** Kotak mengecil dan lencana centang memantul, lalu [selesai] dijalankan. */
+    fun tandai(v: View, selesai: () -> Unit) {
+        if (sibuk) return
+        sibuk = true
+        val f = v as FrameLayout
+        f.animate().scaleX(0.88f).scaleY(0.88f).setDuration(160).start()
+        f.getChildAt(2).animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(240).setInterpolator(OvershootInterpolator(3f))
+            .withEndAction { selesai() }.start()
+    }
 
     override fun getCount() = data.size
     override fun getItem(p: Int) = data[p]
@@ -86,7 +103,7 @@ class GaleriAdapter(private val ctx: Context, var data: List<ItemGaleri>, privat
         if (v == null) {
             sel = FrameLayout(ctx)
             sel.layoutParams = AbsListView.LayoutParams(sisi, sisi)
-            sel.background = GradientDrawable().apply { setColor(Color.parseColor("#D3E2F8")); cornerRadius = 10f * dens }
+            sel.background = GradientDrawable().apply { setColor(Color.parseColor("#D3E2F8")); cornerRadius = 16f * dens }
             val iv = ImageView(ctx).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
             sel.addView(iv, FrameLayout.LayoutParams(-1, -1))
             val lb = TextView(ctx).apply {
@@ -95,10 +112,21 @@ class GaleriAdapter(private val ctx: Context, var data: List<ItemGaleri>, privat
                 background = GradientDrawable().apply { setColor(Color.argb(150, 10, 30, 70)); cornerRadius = 9f * dens }
             }
             sel.addView(lb, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, (6 * dens).toInt(), (6 * dens).toInt()) })
+            val cek = Centang(ctx)
+            sel.addView(cek, FrameLayout.LayoutParams((24 * dens).toInt(), (24 * dens).toInt(), Gravity.TOP or Gravity.END).apply { setMargins(0, (7 * dens).toInt(), (7 * dens).toInt(), 0) })
+            sel.tekan()
             sel.clipToOutline = true
             sel.outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
         } else sel = v as FrameLayout
         val item = data[p]
+        val cek = sel.getChildAt(2)
+        sel.animate().cancel(); cek.animate().cancel()
+        sel.alpha = 1f; sel.scaleX = 1f; sel.scaleY = 1f
+        cek.alpha = 0f; cek.scaleX = 0.4f; cek.scaleY = 0.4f
+        if (sudah.add(p)) {
+            sel.alpha = 0f; sel.scaleX = 0.88f; sel.scaleY = 0.88f
+            sel.animate().alpha(1f).scaleX(1f).scaleY(1f).setStartDelay((p % 12) * 35L).setDuration(380).setInterpolator(DecelerateInterpolator()).start()
+        }
         val iv = sel.getChildAt(0) as ImageView
         val lb = sel.getChildAt(1) as TextView
         lb.visibility = if (item.video) View.VISIBLE else View.GONE

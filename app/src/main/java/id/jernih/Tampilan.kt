@@ -5,6 +5,8 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
@@ -54,6 +56,12 @@ fun View.pop() {
 class DemoView(ctx: Context) : View(ctx) {
     private var scene: Bitmap? = null
     private var buram: Bitmap? = null
+    private var sedang: Bitmap? = null
+    private val efekOff = floatArrayOf(0f, 0f, 0f)
+    private val efekAnim = arrayOfNulls<ValueAnimator>(3)
+    private val ubah = ColorMatrix()
+    private val catSesudah = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+    private val catSedang = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
     private var p = 0.3f
     private val dens = ctx.resources.displayMetrics.density
     private fun dp(v: Float) = v * dens
@@ -79,7 +87,17 @@ class DemoView(ctx: Context) : View(ctx) {
     }
 
     override fun onAttachedToWindow() { super.onAttachedToWindow(); anim.start() }
-    override fun onDetachedFromWindow() { anim.cancel(); super.onDetachedFromWindow() }
+    override fun onDetachedFromWindow() { anim.cancel(); efekAnim.forEach { it?.cancel() }; super.onDetachedFromWindow() }
+
+    /** Menyalakan atau mematikan satu efek (0 penajam, 1 peredam noise, 2 detail halus) pada sisi "Sesudah". */
+    fun setEfek(i: Int, on: Boolean) {
+        if (i !in 0..2) return
+        efekAnim[i]?.cancel()
+        val a = ValueAnimator.ofFloat(efekOff[i], if (on) 0f else 1f)
+        a.duration = 380; a.interpolator = AccelerateDecelerateInterpolator()
+        a.addUpdateListener { efekOff[i] = it.animatedValue as Float; invalidate() }
+        efekAnim[i] = a; a.start()
+    }
 
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
         if (w <= 0 || h <= 0) return
@@ -88,6 +106,8 @@ class DemoView(ctx: Context) : View(ctx) {
         scene = b
         val kecil = Bitmap.createScaledBitmap(b, max(2, w / 14), max(2, h / 14), true)
         buram = Bitmap.createScaledBitmap(kecil, w, h, true)
+        val agak = Bitmap.createScaledBitmap(b, max(2, w / 5), max(2, h / 5), true)
+        sedang = Bitmap.createScaledBitmap(agak, w, h, true)
     }
 
     private fun gambar(c: Canvas, w: Float, h: Float) {
@@ -124,7 +144,13 @@ class DemoView(ctx: Context) : View(ctx) {
         val b = buram ?: return
         val w = width.toFloat(); val h = height.toFloat()
         val x = w * p
-        c.drawBitmap(s, 0f, 0f, cat)
+        ubah.setSaturation(1f - 0.2f * efekOff[1])
+        val k = 1f - 0.12f * efekOff[2]; val t = (1f - k) * 128f
+        ubah.postConcat(ColorMatrix(floatArrayOf(k, 0f, 0f, 0f, t, 0f, k, 0f, 0f, t, 0f, 0f, k, 0f, t, 0f, 0f, 0f, 1f, 0f)))
+        catSesudah.colorFilter = ColorMatrixColorFilter(ubah)
+        c.drawBitmap(s, 0f, 0f, catSesudah)
+        val sd = sedang
+        if (sd != null && efekOff[0] > 0.01f) { catSedang.alpha = (255 * efekOff[0]).toInt(); catSedang.colorFilter = catSesudah.colorFilter; c.drawBitmap(sd, 0f, 0f, catSedang) }
         c.save(); c.clipRect(0f, 0f, x, h); c.drawBitmap(b, 0f, 0f, cat); c.restore()
         c.drawLine(x, 0f, x, h, garis)
         c.drawCircle(x, h / 2f + dp(1f), dp(19f), bayang)
@@ -136,5 +162,22 @@ class DemoView(ctx: Context) : View(ctx) {
         label(c, "Sebelum", dp(10f), dp(10f), Color.parseColor("#0A2A5E"))
         kapsul.color = Color.parseColor("#0A47D6")
         label(c, "Sesudah", w - dp(10f) - huruf.measureText("Sesudah") - dp(20f), dp(10f), Color.WHITE)
+    }
+}
+
+
+/** Lencana centang bundar yang muncul saat sebuah foto atau video dipilih di galeri. */
+class Centang(ctx: Context) : View(ctx) {
+    private val bulat = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#0A47D6") }
+    private val garis = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE; style = Paint.Style.STROKE; strokeWidth = 2.2f * ctx.resources.displayMetrics.density
+        strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
+    }
+    override fun onDraw(c: Canvas) {
+        val w = width.toFloat(); val h = height.toFloat()
+        c.drawCircle(w / 2f, h / 2f, w / 2f, bulat)
+        val p = Path()
+        p.moveTo(w * 0.28f, h * 0.52f); p.lineTo(w * 0.44f, h * 0.68f); p.lineTo(w * 0.74f, h * 0.34f)
+        c.drawPath(p, garis)
     }
 }
