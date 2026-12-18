@@ -114,10 +114,10 @@ private class JernihProgram(private val e: JernihEffect, useHdr: Boolean) : Base
 
     override fun drawFrame(inputTexId: Int, presentationTimeUs: Long) {
         try {
-            val skala = max(1f, max(w, h) / 1920f)
+            // Satu texel harus selalu tepat satu piksel tekstur, termasuk sumber 4K.
             gl.use()
             gl.setSamplerTexIdUniform("uTexSampler", inputTexId, 0)
-            gl.setFloatsUniform("uTexel", floatArrayOf(skala / w, skala / h))
+            gl.setFloatsUniform("uTexel", floatArrayOf(1f / max(1, w), 1f / max(1, h)))
             gl.setFloatUniform("uSharp", e.tajam)
             gl.setFloatUniform("uDenoise", e.noise)
             gl.setFloatUniform("uContrast", e.kontras)

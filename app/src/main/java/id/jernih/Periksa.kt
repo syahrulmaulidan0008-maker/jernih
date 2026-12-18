@@ -19,42 +19,52 @@ object Periksa {
         val warn = ArrayList<String>()
         if (!f.exists() || f.length() < 2048) return Hasil(listOf("File hasil tidak ada atau kosong"), emptyList(), "")
         var mimeV = ""; var mimeA = ""; var fps = 0f; var w = 0; var h = 0
+        val ex = MediaExtractor()
         try {
-            val ex = MediaExtractor()
             ex.setDataSource(f.absolutePath)
             for (i in 0 until ex.trackCount) {
                 val fm = ex.getTrackFormat(i)
                 val m = fm.getString(MediaFormat.KEY_MIME) ?: ""
                 if (m.startsWith("video/") && mimeV.isEmpty()) {
-                    mimeV = m; w = angka(fm, MediaFormat.KEY_WIDTH).toInt(); h = angka(fm, MediaFormat.KEY_HEIGHT).toInt(); fps = angka(fm, MediaFormat.KEY_FRAME_RATE)
+                    mimeV = m
+                    w = angka(fm, MediaFormat.KEY_WIDTH).toInt()
+                    h = angka(fm, MediaFormat.KEY_HEIGHT).toInt()
+                    fps = angka(fm, MediaFormat.KEY_FRAME_RATE)
                 } else if (m.startsWith("audio/") && mimeA.isEmpty()) mimeA = m
             }
-            ex.release()
-        } catch (e: Exception) { kritis.add("Struktur file MP4 tidak terbaca") }
+        } catch (e: Exception) {
+            kritis.add("Struktur file MP4 tidak terbaca")
+        } finally {
+            try { ex.release() } catch (_: Exception) {}
+        }
         if (mimeV.isEmpty()) kritis.add("Tidak ada jalur video di hasil")
         else if (mimeV != "video/avc") kritis.add("Codec video bukan H.264 ($mimeV)")
         if (mimeA.isNotEmpty() && mimeA != "audio/mp4a-latm") warn.add("Codec suara bukan AAC ($mimeA)")
         if (w < 2 || h < 2) kritis.add("Ukuran gambar video tidak valid")
         var durMs = 0L
+        val retriever = MediaMetadataRetriever()
         try {
-            val m = MediaMetadataRetriever()
-            m.setDataSource(f.absolutePath)
-            durMs = m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLong() ?: 0L
+            retriever.setDataSource(f.absolutePath)
+            durMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
             if (durMs <= 0) kritis.add("Durasi video tidak terbaca")
             else {
                 val titik = longArrayOf(0L, durMs / 2, max(0L, durMs - 200))
                 val nama = arrayOf("awal", "tengah", "akhir")
                 for (i in titik.indices) {
-                    val fr = try { m.getFrameAtTime(titik[i] * 1000, MediaMetadataRetriever.OPTION_CLOSEST) } catch (e: Exception) { null }
-                    if (fr == null) kritis.add("Gambar di bagian ${nama[i]} video tidak bisa dibaca")
+                    val frame = try { retriever.getFrameAtTime(titik[i] * 1000, MediaMetadataRetriever.OPTION_CLOSEST) } catch (_: Exception) { null }
+                    if (frame == null) kritis.add("Gambar di bagian ${nama[i]} video tidak bisa dibaca")
+                    else if (!frame.isRecycled) frame.recycle()
                 }
             }
             if (fps <= 0f && android.os.Build.VERSION.SDK_INT >= 28 && durMs > 0) {
-                val fc = m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_FRAME_COUNT)?.toFloatOrNull() ?: 0f
+                val fc = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_FRAME_COUNT)?.toFloatOrNull() ?: 0f
                 if (fc > 1f) fps = fc * 1000f / durMs
             }
-            m.release()
-        } catch (e: Exception) { kritis.add("Video tidak bisa dibuka untuk diperiksa") }
+        } catch (e: Exception) {
+            kritis.add("Video tidak bisa dibuka untuk diperiksa")
+        } finally {
+            try { retriever.release() } catch (_: Exception) {}
+        }
         if (fps > 60.5f) warn.add("Frame rate ${"%.0f".format(fps)} fps tinggi; pilih Seimbang atau 30 fps bila pemutaran di HP penerima tersendat")
         if (!Faststart.moovDiDepan(f)) warn.add("Data pemutaran belum di depan file")
         val mb = f.length() / 1048576.0

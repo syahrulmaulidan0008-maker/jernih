@@ -144,6 +144,7 @@ class MainActivity : Activity(), wa.Events {
     private var kirimBox: LinearLayout? = null
     private var pbKirim: android.widget.ProgressBar? = null
     private var pctTv: TextView? = null
+    private var drawerOverlay: FrameLayout? = null
     private var ketKirim: TextView? = null
 
     private val hijau = Color.parseColor("#0A47D6")
@@ -193,6 +194,7 @@ class MainActivity : Activity(), wa.Events {
     override fun onStop() { terlihat = false; player?.pause(); super.onStop() }
 
     override fun onBackPressed() {
+        if (drawerOverlay != null) { tutupDrawer(); return }
         when (layar) {
             4 -> kembali()
             5 -> home()
@@ -583,6 +585,12 @@ class MainActivity : Activity(), wa.Events {
         val atas = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; clipChildren = false }
         atas.addView(logo(42), lp(d(42), d(42)))
         atas.addView(TextView(this).apply { text = "Pixora"; textSize = 24f; typeface = Typeface.DEFAULT_BOLD; setTextColor(gelap); setPadding(d(10), 0, 0, 0) }, lp(0, -2, 1f))
+        val menu = TextView(this).apply {
+            text = "MENU"; textSize = 11f; letterSpacing = 0.08f; typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER; setTextColor(hijau); background = bulat(Color.WHITE, 16, Color.parseColor("#D6E4F7"))
+            isClickable = true; isFocusable = true; setPadding(d(15), d(11), d(15), d(11)); setOnClickListener { bukaDrawer() }; tekan()
+        }
+        atas.addView(menu, lp(-2, d(42)).apply { leftMargin = d(8) })
         val pil = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; background = bulat(kaca, 20, Color.WHITE); setPadding(d(12), d(7), d(12), d(7)) }
         val titik = View(this).apply { background = bulat(hijau2, 4) }
         pil.addView(titik, lp(d(8), d(8)))
@@ -595,42 +603,119 @@ class MainActivity : Activity(), wa.Events {
         }
         atas.addView(pil)
         root.addView(atas, lp(-1, -2))
-        val teks = SpannableString("Foto dan video,\njernih dan tajam.")
-        val aw = teks.indexOf("jernih")
-        teks.setSpan(ForegroundColorSpan(hijau), aw, aw + 6, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        val judul = TextView(this).apply { text = teks; textSize = 34f; typeface = Typeface.DEFAULT_BOLD; setTextColor(gelap); setPadding(0, d(22), 0, d(6)) }
+        val teks = SpannableString("Make every detail\nclearer.")
+        val aw = teks.indexOf("clearer")
+        teks.setSpan(ForegroundColorSpan(hijau), aw, aw + 7, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        val judul = TextView(this).apply { text = teks; textSize = 32f; typeface = Typeface.DEFAULT_BOLD; setTextColor(gelap); setPadding(0, d(20), 0, d(5)) }
         root.addView(judul, lp(-1, -2))
-        val sub = TextView(this).apply { text = "Perjernih dan pertajam foto dan video, lalu kirim ke Status dari satu tempat."; textSize = 14f; setTextColor(redup); setPadding(0, 0, 0, d(10)) }
+        val sub = TextView(this).apply { text = "Studio peningkatan kualitas foto dan video, langsung dari perangkatmu."; textSize = 14f; setTextColor(redup); setPadding(0, 0, 0, d(10)) }
         root.addView(sub, lp(-1, -2))
-        val demo = FrameLayout(this).apply { background = bulat(kaca, 26, Color.WHITE); elevation = d(4).toFloat(); setPadding(d(8), d(8), d(8), d(8)) }
-        val dv = DemoView(this)
-        demo.addView(dv, FrameLayout.LayoutParams(-1, d(210)))
-        root.addView(demo, lp(-1, -2).apply { topMargin = d(8) })
-        val fl = LinearLayout(this).apply { clipChildren = false }
-        listOf("Penajam", "Peredam noise", "Detail halus").forEachIndexed { i, t ->
-            var on = true
-            val c = TextView(this).apply {
-                text = "\u2713  $t"; textSize = 13f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.WHITE); background = gradTombol(21)
-                setPadding(d(16), d(11), d(16), d(11)); isClickable = true; isFocusable = true; contentDescription = t
-            }
-            c.setOnClickListener {
-                on = !on
-                c.text = if (on) "\u2713  $t" else t
-                c.setTextColor(if (on) Color.WHITE else gelap)
-                c.background = if (on) gradTombol(21) else bulat(kaca, 21, Color.WHITE)
-                c.pop(); dv.setEfek(i, on)
-            }
-            c.tekan()
-            fl.addView(c, lp(-2, -2).apply { rightMargin = d(8) })
-            loop(c, View.TRANSLATION_Y, -d(4).toFloat(), d(4).toFloat(), 1800, i * 600L)
+        val demo = FrameLayout(this).apply {
+            background = bulat(Color.BLACK, 26); elevation = d(5).toFloat(); clipChildren = true; clipToPadding = true
         }
-        root.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; clipChildren = false; addView(fl) }, lp(-1, -2).apply { topMargin = d(14) })
-        val tipEfek = text("Ketuk efek untuk mencoba pratinjaunya.", 12f, redup)
+        val hero = ImageView(this).apply {
+            setImageResource(R.drawable.pixora_hero); scaleType = ImageView.ScaleType.CENTER_CROP
+            contentDescription = "Pemandangan danau pegunungan untuk Pixora"
+        }
+        demo.addView(hero, FrameLayout.LayoutParams(-1, d(218)))
+        loop(hero, View.SCALE_X, 1.02f, 1.075f, 11000)
+        loop(hero, View.SCALE_Y, 1.02f, 1.075f, 11000)
+        val shade = View(this).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.argb(5, 4, 13, 28), Color.argb(190, 4, 13, 28)))
+        }
+        demo.addView(shade, FrameLayout.LayoutParams(-1, d(218)))
+        val heroText = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.BOTTOM; setPadding(d(18), d(12), d(18), d(16))
+        }
+        heroText.addView(TextView(this).apply { text = "PIXORA MEDIA STUDIO"; textSize = 10f; letterSpacing = 0.14f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.parseColor("#C8DEFF")) })
+        heroText.addView(TextView(this).apply { text = "Bring details back."; textSize = 23f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.WHITE); setPadding(0, d(5), 0, d(3)) })
+        heroText.addView(TextView(this).apply { text = "Enhance photos and videos with care."; textSize = 12f; setTextColor(Color.parseColor("#E4ECF8")) })
+        demo.addView(heroText, FrameLayout.LayoutParams(-1, -1))
+        root.addView(demo, lp(-1, d(218)).apply { topMargin = d(8) })
+        val fitur = LinearLayout(this).apply { clipChildren = false; gravity = Gravity.CENTER_VERTICAL }
+        listOf("GPU Enhancement", "AI Photo", "Smart Detail").forEachIndexed { i, label ->
+            val chip = TextView(this).apply {
+                text = label; textSize = 11f; typeface = Typeface.DEFAULT_BOLD
+                setTextColor(if (i == 0) Color.WHITE else gelap)
+                background = if (i == 0) gradTombol(18) else bulat(Color.WHITE, 18, Color.parseColor("#D9E4F2"))
+                setPadding(d(12), d(9), d(12), d(9))
+            }
+            fitur.addView(chip, lp(-2, -2).apply { rightMargin = d(7) })
+            loop(chip, View.TRANSLATION_Y, -d(2).toFloat(), d(2).toFloat(), 2200, i * 250L)
+        }
+        root.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(fitur) }, lp(-1, -2).apply { topMargin = d(14) })
+        val tipEfek = text("Pemrosesan GPU dan AI berjalan langsung di perangkat.", 12f, redup)
         root.addView(View(this), lp(1, 0, 1f))
         val b1 = button("Pilih foto") { galeri(1) }
         val b2 = button("Pilih video", false) { galeri(2) }
         val ket = text("Diproses di HP-mu. Baru diunggah saat kamu menekan Kirim.", 12f, redup)
         masuk(listOf(atas, judul, sub, demo, tipEfek, b1, b2, ket))
+    }
+
+    private fun tutupDrawer() {
+        drawerOverlay?.let { isi.removeView(it) }
+        drawerOverlay = null
+    }
+
+    private fun bukaDrawer() {
+        if (drawerOverlay != null) return
+        val overlay = FrameLayout(this)
+        overlay.setBackgroundColor(Color.argb(125, 3, 12, 28))
+        overlay.alpha = 0f
+        overlay.setOnClickListener { tutupDrawer() }
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(d(20), d(24), d(20), d(20))
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.parseColor("#F8FBFF"), Color.WHITE)).apply {
+                cornerRadii = floatArrayOf(0f, 0f, d(26).toFloat(), d(26).toFloat(), d(26).toFloat(), d(26).toFloat(), 0f, 0f)
+            }
+            elevation = d(18).toFloat()
+            isClickable = true
+            setOnClickListener { }
+        }
+        val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        header.addView(logo(48), lp(d(48), d(48)))
+        header.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(d(12), 0, 0, 0)
+            addView(TextView(this@MainActivity).apply { text = "Pixora"; textSize = 22f; typeface = Typeface.DEFAULT_BOLD; setTextColor(gelap) })
+            addView(TextView(this@MainActivity).apply { text = "MEDIA ENHANCEMENT"; textSize = 9f; letterSpacing = 0.12f; setTextColor(redup) })
+        }, lp(0, -2, 1f))
+        panel.addView(header, lp(-1, -2).apply { bottomMargin = d(26) })
+        panel.addView(View(this).apply { setBackgroundColor(Color.parseColor("#E3EAF4")) }, lp(-1, d(1)))
+        fun item(label: String, detail: String, action: () -> Unit) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; setPadding(d(14), d(13), d(14), d(13))
+                background = bulat(Color.WHITE, 16, Color.parseColor("#E7EDF5")); isClickable = true; isFocusable = true
+                setOnClickListener { tutupDrawer(); action() }; tekan()
+            }
+            row.addView(TextView(this@MainActivity).apply { text = label; textSize = 15f; typeface = Typeface.DEFAULT_BOLD; setTextColor(gelap) })
+            row.addView(TextView(this@MainActivity).apply { text = detail; textSize = 11f; setTextColor(redup); setPadding(0, d(3), 0, 0) })
+            panel.addView(row, lp(-1, -2).apply { topMargin = d(10) })
+        }
+        item("Beranda", "Kembali ke studio Pixora") { home() }
+        item("Galeri", "Pilih foto atau video dari perangkat") { galeri(0) }
+        item("Riwayat", "Lihat media yang tersedia di galeri") { galeri(0) }
+        item("Pengaturan", "Preferensi dan kualitas pemrosesan") {
+            AlertDialog.Builder(this).setTitle("Pengaturan Pixora")
+                .setMessage("Ekspor saat ini menggunakan pengaturan kualitas dan batas ukuran yang dipilih pada editor. Mode kualitas maksimum tetap mengikuti batas layanan Status jika kamu memilih batas ukuran.")
+                .setPositiveButton("Mengerti", null).show()
+        }
+        item("Tentang Pixora", "Pemrosesan media di perangkat") {
+            AlertDialog.Builder(this).setTitle("Tentang Pixora")
+                .setMessage("Pixora membantu meningkatkan kualitas foto dan video menggunakan pemrosesan GPU dan AI.")
+                .setPositiveButton("Tutup", null).show()
+        }
+        panel.addView(View(this), lp(1, 0, 1f))
+        panel.addView(TextView(this).apply { text = "PIXORA  •  MEDIA STUDIO"; textSize = 10f; letterSpacing = 0.08f; gravity = Gravity.CENTER; setTextColor(redup) }, lp(-1, d(36)))
+        val panelLp = FrameLayout.LayoutParams(d(310), -1, Gravity.START)
+        overlay.addView(panel, panelLp)
+        isi.addView(overlay, FrameLayout.LayoutParams(-1, -1))
+        drawerOverlay = overlay
+        overlay.animate().alpha(1f).setDuration(180).start()
+        panel.translationX = -d(310).toFloat()
+        panel.animate().translationX(0f).setDuration(240).setInterpolator(DecelerateInterpolator()).start()
     }
 
     private fun resetMedia() { cmpFile = null; out = null; volAsli = 100; asliMute = false }
@@ -830,8 +915,13 @@ class MainActivity : Activity(), wa.Events {
     private var menungguSegar = false
 
     private fun ukuranVideo(): Pair<Int, Int> {
-        val k = (if (resIdx == 0) 720f else 1080f) / max(1, min(vW, vH))
-        return Pair((vW * k).toInt() / 2 * 2, (vH * k).toInt() / 2 * 2)
+        val sisiPendek = max(2, min(vW, vH))
+        val target = if (resIdx == 0) 720f else 1080f
+        // Resolusi target adalah batas maksimum, bukan perintah memperbesar sumber beresolusi rendah.
+        val skala = min(1f, target / sisiPendek)
+        val lebar = max(2, (vW * skala).toInt() / 2 * 2)
+        val tinggi = max(2, (vH * skala).toInt() / 2 * 2)
+        return Pair(lebar, tinggi)
     }
 
     /** Frame rate hasil akhir sesuai pilihan: 0 seimbang (maks 60), 1 asli, 2 maks 30. */
@@ -1192,7 +1282,10 @@ class MainActivity : Activity(), wa.Events {
         val versiAwal = versi
         val mbBatas = when (batasIdx) { 0 -> 16; 1 -> 32; else -> 0 }
         val (w, h) = ukuranVideo()
-        val br = bitrateUntuk(min(60.0, max(1.0, durUs / 1e6)))
+        // Bitrate dihitung dari durasi klip yang benar-benar diekspor, bukan durasi sumber penuh.
+        val durasiKlipS = min(lenMs.coerceAtLeast(1L).toDouble() / 1000.0,
+            max(0.001, (durUs - startUs).toDouble() / 1_000_000.0))
+        val br = bitrateUntuk(durasiKlipS)
         val klip = MediaItem.ClippingConfiguration.Builder()
             .setStartPositionMs(startUs / 1000).setEndPositionMs(startUs / 1000 + lenMs).build()
         val item = MediaItem.Builder().setUri(u).setClippingConfiguration(klip).build()
