@@ -28,6 +28,7 @@ import android.os.Looper
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.provider.Settings
+import android.provider.OpenableColumns
 import android.text.InputType
 import android.text.SpannableString
 import android.text.Spanned
@@ -76,6 +77,7 @@ import java.io.File
 import kotlin.concurrent.thread
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 import wa.Wa
 
 class MainActivity : Activity(), wa.Events {
@@ -108,12 +110,17 @@ class MainActivity : Activity(), wa.Events {
     private var prevSrc: Bitmap? = null
     private var prevAfter: Bitmap? = null
     private var videoFrame: Bitmap? = null
-    private var atur = Atur(70, 50, 25, 15, 15)
-    private var autoAtur = Atur(70, 50, 25, 15, 15)
+    private var atur = Atur(42, 14, 28, 8, 8)
+    private var autoAtur = Atur(42, 14, 28, 8, 8)
     private var resIdx = 1
     private var fpsIdx = 0
     private var aiIdx = 0
     private var fpsAsli = 0f
+    // Metadata sumber untuk menghindari encode ulang pada MP4/AVC yang sudah layak.
+    private var mimeKontainerSumber = ""
+    private var mimeVideoSumber = ""
+    private var mimeAudioSumber = ""
+    private var ukuranSumberByte = 0L
     private var batasIdx = 0
     private var gen = 0
     private var tab = 0
@@ -139,6 +146,7 @@ class MainActivity : Activity(), wa.Events {
     private var terlihat = true
     private var player: ExoPlayer? = null
     private var vEfek: JernihEffect? = null
+    private var vDeblok: DeblokEffect? = null
     private var tickVideo: Runnable? = null
     private var volAsli = 100
     private var asliMute = false
@@ -154,7 +162,7 @@ class MainActivity : Activity(), wa.Events {
     private val gelap = Tema.teks
     private val redup = Tema.teks2
     private val merah = Tema.rendah
-    private val preset = listOf(Atur(70, 50, 25, 15, 15), Atur(45, 30, 45, 8, 10), Atur(95, 70, 15, 30, 0), Atur(55, 50, 65, 25, 18))
+    private val preset = listOf(Atur(46, 18, 30, 8, 8), Atur(45, 30, 45, 8, 10), Atur(95, 70, 15, 30, 0), Atur(55, 50, 65, 25, 18))
 
     private fun d(v: Int) = (v * resources.displayMetrics.density).toInt()
     private fun lp(w: Int, h: Int, wt: Float = 0f) = LinearLayout.LayoutParams(w, h, wt)
@@ -163,6 +171,20 @@ class MainActivity : Activity(), wa.Events {
     private fun kaca(r: Int = 24) = KacaDrawable(this, r.toFloat())
     /** [k] adalah pengali kekuatan dari Perencana: bit sempit berarti penajam dilunakkan dan noise diredam lebih banyak. */
     private fun efek(a: Atur, k: Float = 1f) = JernihEffect(a.tajam / 100f * 2.0f * k, min(1f, a.noise / 100f + (1f - k) * 0.15f), a.kontras / 100f * 0.4f, a.warna / 100f * 0.6f, a.detail / 100f * 1.3f * k)
+
+    /**
+     * Kekuatan penghalus kotak 0..1. Mengikuti slider "Kurangi noise" dan naik sendiri untuk sumber
+     * beresolusi rendah (video kiriman yang sudah dikompres). Sumber di atas 1080p dilewati: kotak
+     * kompresinya kecil relatif terhadap bingkai dan biaya GPU-nya besar.
+     */
+    private fun kuatDeblok(a: Atur): Float {
+        // Nilai netral berarti jangan sentuh sumber sama sekali. Resolusi rendah saja bukan
+        // bukti bahwa video perlu dihaluskan; deblocking yang tak perlu dapat mengaburkan tekstur.
+        if (a.noise <= 0) return 0f
+        if (vW > 0 && min(vW, vH) > 1080) return 0f
+        val dasar = a.noise / 100f * 0.8f + if (vW > 0 && min(vW, vH) <= 720) 0.2f else 0f
+        return dasar.coerceIn(0f, 1f)
+    }
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
@@ -569,7 +591,7 @@ class MainActivity : Activity(), wa.Events {
         item(Ikon.RIWAYAT, "Riwayat", "Lihat media yang tersedia di galeri") { galeri(0) }
         item(Ikon.ATUR, "Pengaturan", "Cara Pixora memilih kualitas") {
             AlertDialog.Builder(this).setTitle("Cara Pixora memilih kualitas")
-                .setMessage("Resolusi dan frame rate dipilih otomatis dari anggaran bit: batas ukuran file dibagi durasi video. Video tidak pernah diperbesar. Bila perlu, ubah pilihan di tab Video pada editor.")
+                .setMessage("Mode Otomatis menjaga video sumber bila format dan kualitasnya sudah sesuai. Jika perlu encode ulang, Pixora mempertahankan FPS lebih dahulu dan menurunkan resolusi sebelum mengurangi frame rate. Upscale hanya dilakukan bila dipilih manual. WhatsApp tetap dapat mengompres ulang Status.")
                 .setPositiveButton("Mengerti", null).show()
         }
         item(Ikon.INFO, "Tentang Pixora", "Pemrosesan media di perangkat") {
@@ -587,9 +609,14 @@ class MainActivity : Activity(), wa.Events {
         panel.animate().translationX(0f).setDuration(240).setInterpolator(DecelerateInterpolator()).start()
     }
 
-    private fun resetMedia() { cmpFile = null; out = null; volAsli = 100; asliMute = false }
+    private fun resetMedia() {
+        cmpFile = null; out = null; volAsli = 100; asliMute = false
+        // Jangan bawa koreksi bitrate dari ekspor media sebelumnya ke video yang baru dipilih.
+        faktorBr = 1.0; kirimSetelah = false
+        mimeKontainerSumber = ""; mimeVideoSumber = ""; mimeAudioSumber = ""; ukuranSumberByte = 0L
+    }
 
-    private fun kembali() { batalEkspor(); player?.release(); player = null; vEfek = null; resetMedia(); home() }
+    private fun kembali() { batalEkspor(); player?.release(); player = null; vEfek = null; vDeblok = null; resetMedia(); home() }
 
     private fun layarNyala(on: Boolean) {
         val flag = android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
@@ -787,6 +814,7 @@ class MainActivity : Activity(), wa.Events {
     private fun terapEfek() {
         val a = atur
         val k = if (vW > 0) rencana().kekuatan else 1f
+        vDeblok?.kekuatan = kuatDeblok(a)
         vEfek?.let { it.tajam = a.tajam / 100f * 2.0f * k; it.noise = min(1f, a.noise / 100f + (1f - k) * 0.15f); it.kontras = a.kontras / 100f * 0.4f; it.warna = a.warna / 100f * 0.6f; it.detail = a.detail / 100f * 1.3f * k }
     }
 
@@ -814,8 +842,15 @@ class MainActivity : Activity(), wa.Events {
         if (!isVideo || vW <= 0) return
         val m = masukan()
         val r = Perencana.rencanakan(m)
-        lencana?.set("${r.resolusi}p · ${"%.0f".format(r.fps)} fps · ${r.tingkat.label}", Tema.warnaSkor(r.skor))
-        gauge?.set(r, Perencana.saran(r, m))
+        val batasMb = when (batasIdx) { 0 -> 16; 1 -> 32; else -> 0 }
+        val pertahankan = bolehPertahankanSumber(0L, 60_000L, batasMb)
+        if (pertahankan) {
+            lencana?.set("Asli · ${min(vW, vH)}p · ${"%.0f".format(fpsAsli)} fps", Tema.warnaSkor(90))
+            gauge?.set(r, "Sumber kompatibel dan cukup bersih. Pixora akan menyalin video asli tanpa encode ulang.")
+        } else {
+            lencana?.set("${r.resolusi}p · ${"%.0f".format(r.fps)} fps · ${r.tingkat.label}", Tema.warnaSkor(r.skor))
+            gauge?.set(r, Perencana.saran(r, m))
+        }
         terapEfek()
     }
 
@@ -837,6 +872,57 @@ class MainActivity : Activity(), wa.Events {
             } finally { ex.release() }
         } catch (e: Exception) {}
         return 0f
+    }
+
+    private fun bacaUkuranSumber(u: Uri): Long {
+        var ukuran = 0L
+        try {
+            contentResolver.query(u, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c ->
+                if (c.moveToFirst()) {
+                    val i = c.getColumnIndex(OpenableColumns.SIZE)
+                    if (i >= 0 && !c.isNull(i)) ukuran = c.getLong(i).coerceAtLeast(0L)
+                }
+            }
+        } catch (_: Throwable) {}
+        if (ukuran > 0L) return ukuran
+        return try {
+            contentResolver.openAssetFileDescriptor(u, "r")?.use { it.length.coerceAtLeast(0L) } ?: 0L
+        } catch (_: Throwable) { 0L }
+    }
+
+    private fun bacaMimeSumber(u: Uri): Pair<String, String> {
+        var video = ""
+        var audio = ""
+        val ex = android.media.MediaExtractor()
+        try {
+            ex.setDataSource(this, u, null)
+            for (i in 0 until ex.trackCount) {
+                val mime = ex.getTrackFormat(i).getString(android.media.MediaFormat.KEY_MIME) ?: continue
+                if (mime.startsWith("video/") && video.isEmpty()) video = mime
+                else if (mime.startsWith("audio/") && audio.isEmpty()) audio = mime
+            }
+        } catch (_: Throwable) {
+        } finally {
+            try { ex.release() } catch (_: Throwable) {}
+        }
+        return Pair(video, audio)
+    }
+
+    private fun sumberVideo(): Perencana.Sumber = Perencana.Sumber(
+        mimeKontainerSumber, mimeVideoSumber, mimeAudioSumber,
+        vW, vH, fpsAsli, durUs / 1_000_000.0, ukuranSumberByte
+    )
+
+    private fun bolehPertahankanSumber(startUs: Long, lenMs: Long, batasMb: Int): Boolean {
+        val durasiMs = durUs / 1000L
+        val klipUtuh = startUs <= 0L && durUs > 0L && durUs <= 60_000_000L &&
+            lenMs >= min(60_000L, durasiMs) - 500L
+        val netral = atur == Atur(0, 0, 0, 0, 0) && presetIdx == 0
+        return Perencana.bolehPertahankanAsli(
+            sumberVideo(), batasMb, resIdx, fpsIdx, netral,
+            audioAsli = !asliMute && volAsli >= 100,
+            klipUtuh = klipUtuh
+        )
     }
 
     private fun ramah(e: Throwable): String {
@@ -862,7 +948,9 @@ class MainActivity : Activity(), wa.Events {
         val p = ExoPlayer.Builder(this).build()
         p.setMediaItem(MediaItem.fromUri(media!!))
         // Pratinjau memakai rantai efek yang sama dengan hasil supaya tampilannya sama.
-        p.setVideoEffects(listOf<Effect>(SkalaEffect(r.resolusi), ef))
+        val db = DeblokEffect(kuatDeblok(atur))
+        vDeblok = db
+        p.setVideoEffects(listOf<Effect>(db, SkalaEffect(r.resolusi, true), ef))
         p.repeatMode = Player.REPEAT_MODE_ONE
         p.volume = if (asliMute) 0f else volAsli / 100f
         p.prepare()
@@ -924,6 +1012,9 @@ class MainActivity : Activity(), wa.Events {
     private fun dariKejernihan(v: Int) = Atur(25 + v * 70 / 100, v * 70 / 100, 15 + v * 25 / 100, v * 28 / 100, v * 25 / 100)
 
     private fun tabAlat(col: LinearLayout) {
+        if (isVideo) {
+            text("Otomatis menjaga sumber bila kualitasnya sudah baik. Untuk video yang buram atau berkotak, pilih Jernih atau sesuaikan alat secara manual.", 12f, redup, col).gravity = Gravity.START
+        }
         barisPreset = chips(listOf("Otomatis", "Jernih", "Potret", "Teks", "Malam"), presetIdx, col) { i ->
             presetIdx = i
             setAtur(if (i == 0) autoAtur else preset[i - 1])
@@ -966,7 +1057,7 @@ class MainActivity : Activity(), wa.Events {
         fun ukuran() {
             if (isVideo) {
                 val r = rencana()
-                ket.text = "Hasil ${r.lebar} x ${r.tinggi}. Asli $vW x $vH." + if (r.turunDariPilihan) " Sumber tidak diperbesar karena piksel tambahan tidak menambah detail." else ""
+                ket.text = "Hasil ${r.lebar} x ${r.tinggi}. Asli $vW x $vH." + if (r.turunDariPilihan) " Pembesaran dibatasi maksimal 2x agar artefak sumber tidak ikut diperbesar berlebihan." else ""
                 segarkanKualitas()
             } else {
                 val o = orig!!
@@ -999,9 +1090,9 @@ class MainActivity : Activity(), wa.Events {
             fun tipF() {
                 val asli = if (fpsAsli > 0f) "${"%.0f".format(fpsAsli)} fps" else "tidak terbaca"
                 tipFps.text = when (fpsIdx) {
-                    0 -> "Otomatis: 30 fps untuk hasil paling bersih, 60 fps hanya bila bit benar-benar lapang. Video asli: $asli."
-                    1 -> "Memakai fps asli ($asli). Butuh jauh lebih banyak bit, mudah berbintik di batas 16 MB."
-                    else -> "30 fps. Paling bersih dan paling ringan diputar di HP penerima. Video asli: $asli."
+                    0 -> "Otomatis: pertahankan gerakan sumber sampai 60 fps; resolusi diturunkan lebih dahulu bila bitrate terbatas. Video asli: $asli."
+                    1 -> "Memakai fps sumber ($asli) tanpa batas otomatis. File bisa lebih besar dan bitrate per frame bisa menipis."
+                    else -> "30 fps. Pilihan untuk mengutamakan detail pada bitrate terbatas. Video asli: $asli."
                 }
             }
             tipF()
@@ -1111,12 +1202,37 @@ class MainActivity : Activity(), wa.Events {
     }
 
     // ---------- video ----------
-    private fun frameAt(u: Uri, us: Long): Bitmap? = try {
+    private fun frameAt(u: Uri, us: Long): Bitmap? {
         val r = MediaMetadataRetriever()
-        r.setDataSource(this, u)
-        val f = r.getFrameAtTime(us, MediaMetadataRetriever.OPTION_CLOSEST)
-        r.release(); f
-    } catch (e: Exception) { null }
+        return try {
+            r.setDataSource(this, u)
+            r.getFrameAtTime(us.coerceAtLeast(0L), MediaMetadataRetriever.OPTION_CLOSEST)
+        } catch (e: Exception) {
+            null
+        } finally {
+            try { r.release() } catch (_: Exception) {}
+        }
+    }
+
+    /** Analisis beberapa momen video agar Auto tidak ditentukan satu frame yang kebetulan tajam/buram. */
+    private fun otomatisVideo(u: Uri, durasiUs: Long, frameAwal: Bitmap): Atur {
+        val hasil = ArrayList<Atur>(3)
+        hasil.add(Enhancer.otomatisVideo(frameAwal))
+        val waktu = longArrayOf(durasiUs / 3L, durasiUs * 2L / 3L).filter { it > 0L }.distinct()
+        for (t in waktu) {
+            val frame = frameAt(u, t) ?: continue
+            try {
+                hasil.add(Enhancer.otomatisVideo(frame))
+            } finally {
+                if (!frame.isRecycled) frame.recycle()
+            }
+        }
+        fun rata(pilih: (Atur) -> Int): Int = hasil.map(pilih).average().roundToInt()
+        return Atur(
+            rata { it.tajam }, rata { it.detail }, rata { it.noise },
+            rata { it.kontras }, rata { it.warna }
+        )
+    }
 
     private fun bandingkan(pct: Int) {
         val f = cmpFile ?: return
@@ -1138,14 +1254,14 @@ class MainActivity : Activity(), wa.Events {
         return listOf<AudioProcessor>(p)
     }
 
-    private fun exportVideo(startUs: Long, lenMs: Long, pratinjau: Boolean, ulang: Int = 0, cadangan: Boolean = false) {
+    private fun exportVideo(startUs: Long, lenMs: Long, pratinjau: Boolean, ulang: Int = 0, cadangan: Boolean = false, paksaEncode: Boolean = false) {
         if (sibuk) return
         val u = media ?: return
         sibuk = true
         layarNyala(true)
         mulaiProses()
         // Pemutar dilepas dulu: decoder dan GPU yang dipakai berbarengan membuat proses macet.
-        player?.release(); player = null; vEfek = null
+        player?.release(); player = null; vEfek = null; vDeblok = null
         if (layar == 4 && tab == 0) tampilTab()
         val versiAwal = versi
         val mbBatas = when (batasIdx) { 0 -> 16; 1 -> 32; else -> 0 }
@@ -1173,7 +1289,9 @@ class MainActivity : Activity(), wa.Events {
             else fx.add(FrameDropEffect.createDefaultFrameDropEffect(batasFps))
         }
         // Filter area (bukan bilinear) supaya 4K ke 720p tidak menyisakan aliasing, lalu penjernih di ukuran akhir.
-        fx.add(SkalaEffect(rc.resolusi))
+        // Urutan: hapus kotak di ukuran sumber, ubah ukuran (bikubik bila diperbesar), baru dijernihkan.
+        fx.add(DeblokEffect(kuatDeblok(atur)))
+        fx.add(SkalaEffect(rc.resolusi, true))
         fx.add(efek(atur, rc.kekuatan))
         val main = EditedMediaItem.Builder(item)
             .setEffects(Effects(if (asliMute) listOf() else volume(volAsli / 100f), fx))
@@ -1195,14 +1313,61 @@ class MainActivity : Activity(), wa.Events {
             if (!terlihat) kabari("Proses video selesai. Ketuk untuk membuka.", 0, false)
             if (layar == 4) { siapkanPemutar(); tampilTab(); if (!terlihat) player?.pause() }
         }
+        // Bila sumber sudah MP4/H.264 yang cukup bersih dan semua pengaturan masih netral,
+        // salin byte aslinya. Ini menghindari generasi kompresi baru yang tidak diperlukan.
+        if (!pratinjau && !paksaEncode && bolehPertahankanSumber(startUs, lenMs, mbBatas)) {
+            note("Video sumber sudah bagus. Mempertahankan file asli tanpa encode ulang...")
+            thread {
+                var hasil: Periksa.Hasil? = null
+                var gagal: Throwable? = null
+                try {
+                    u.let { uri ->
+                        val input = contentResolver.openInputStream(uri) ?: throw IllegalStateException("Tidak bisa membuka video sumber")
+                        input.use { ins -> f.outputStream().buffered(1 shl 16).use { outs -> ins.copyTo(outs, 1 shl 16) } }
+                    }
+                    // Faststart hanya memindahkan indeks MP4; video/audio tidak dikompresi ulang.
+                    Faststart.perbaiki(f)
+                    hasil = Periksa.video(f, mbBatas)
+                    if (hasil?.ok != true) throw IllegalStateException("Sumber tidak lolos pemeriksaan kompatibilitas")
+                } catch (e: Throwable) {
+                    gagal = e
+                }
+                runOnUiThread {
+                    if (media != u) { f.delete(); beres(); return@runOnUiThread }
+                    if (gagal != null || hasil?.ok != true) {
+                        f.delete()
+                        beres()
+                        note("Sumber tidak dapat dipertahankan langsung; Pixora mencoba ekspor kompatibel...")
+                        exportVideo(startUs, lenMs, false, ulang, cadangan, paksaEncode = true)
+                    } else {
+                        val rp = hasil!!
+                        val lanjutKirim = kirimSetelah
+                        kirimSetelah = false
+                        out = f; cmpFile = f; cmpOffsetUs = 0L; cmpDurUs = min(60_000_000L, durUs)
+                        beres()
+                        cmpBar?.apply { isEnabled = true; progress = 0 }
+                        bandingkan(0)
+                        note("Video asli dipertahankan: ${rp.ringkas}. Tidak ada encode ulang." +
+                            if (rp.peringatan.isNotEmpty()) " Catatan: ${rp.peringatan.joinToString("; ")}." else "")
+                        if (lanjutKirim) kirimDialog()
+                    }
+                }
+            }
+            return
+        }
+
         val t = Transformer.Builder(this).setVideoMimeType(MimeTypes.VIDEO_H264).setAudioMimeType(MimeTypes.AUDIO_AAC)
             .setEncoderFactory(enc)
             .addListener(object : Transformer.Listener {
                 override fun onCompleted(c: Composition, r: ExportResult) {
                     jalan = false; trafo = null
-                    if (!pratinjau && mbBatas > 0 && ulang < 2 && f.length() > mbBatas * 1048576L * 0.95) {
-                        faktorBr *= mbBatas * 1048576.0 * 0.88 / f.length()
-                        note("Video melebihi batas $mbBatas MB. Mengecilkan otomatis...")
+                    val targetByte = mbBatas * 1048576.0 * 0.975
+                    if (!pratinjau && mbBatas > 0 && ulang < 2 && f.length() > targetByte) {
+                        // Koreksi bitrate proporsional dan kecil. Versi sebelumnya mengulang saat file
+                        // baru melewati 95% batas lalu memangkas bitrate 12%, membuang kualitas tanpa perlu.
+                        val koreksiUkuran = (targetByte / f.length().toDouble() * 0.99).coerceIn(0.25, 0.99)
+                        faktorBr *= koreksiUkuran
+                        note("Menyesuaikan ukuran file tanpa menurunkan kualitas lebih dari yang diperlukan...")
                         sibuk = false
                         exportVideo(startUs, lenMs, false, ulang + 1, cadangan)
                         return
@@ -1298,6 +1463,7 @@ class MainActivity : Activity(), wa.Events {
         batalEkspor()
         media = u; resetMedia()
         isVideo = video
+        if (video) { atur = Atur(0, 0, 0, 0, 0); autoAtur = atur }
         resIdx = if (video) 0 else 1
         fpsIdx = 0; fpsAsli = 0f; aiIdx = 0
         Toast.makeText(this, "Memuat...", Toast.LENGTH_SHORT).show()
@@ -1313,10 +1479,29 @@ class MainActivity : Activity(), wa.Events {
                     fpsAsli = bacaFps(u, durUs / 1000, m)
                     m.release()
                     if (rot == 90 || rot == 270) { vW = h; vH = w } else { vW = w; vH = h }
+                    mimeKontainerSumber = contentResolver.getType(u) ?: ""
+                    val mime = bacaMimeSumber(u)
+                    mimeVideoSumber = mime.first
+                    mimeAudioSumber = mime.second
+                    ukuranSumberByte = bacaUkuranSumber(u)
                     tPos = 0
                     val f0 = frameAt(u, 0)
                     videoFrame = f0
-                    if (f0 != null) atur = Enhancer.otomatis(f0)
+                    if (f0 != null) {
+                        val sumber = sumberVideo()
+                        val bppSumber = Perencana.bppSumber(sumber)
+                        val ambangAsli = when (mimeVideoSumber) {
+                            // HEVC/AV1 lebih efisien daripada AVC; jangan menilai kualitasnya dengan
+                            // ambang bitrate H.264 yang sama agar video bagus tidak ikut diproses.
+                            "video/hevc", "video/av01", "video/x-vnd.on2.vp9" -> if (fpsAsli > 30.5f) 0.040f else 0.045f
+                            else -> if (fpsAsli > 30.5f) 0.055f else Perencana.BPP_TARGET
+                        }
+                        // Sumber berkualitas memadai tidak perlu ditajamkan atau di-denoise lagi.
+                        // Sumber yang sudah terkompresi berat tetap mendapat auto-enhancement konservatif.
+                        atur = if (bppSumber >= ambangAsli) Atur(0, 0, 0, 0, 0)
+                            else otomatisVideo(u, durUs, f0)
+                        autoAtur = atur
+                    }
                     runOnUiThread { editor(); if (f0 != null) cmp?.set(f0, null) }
                 } else {
                     val o = muatFoto(u)

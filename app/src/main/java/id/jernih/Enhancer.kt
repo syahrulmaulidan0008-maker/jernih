@@ -192,4 +192,20 @@ object Enhancer {
         val noise = (sigma * 7f).coerceIn(10f, 70f).toInt() + if (gelap) 10 else 0
         return Atur(tajam, 55, min(noise, 80), if (gelap) 24 else 16, 16)
     }
+
+    /**
+     * Auto preset khusus video. Analisis foto lama sengaja menghasilkan detail dan ketajaman
+     * lebih kuat; untuk video itu mudah mempertegas blocking dan membuat noise berkedip antarfame.
+     * Pengaturan video dibuat konservatif karena proses encode berikutnya bisa menambah artefak.
+     */
+    fun otomatisVideo(src: Bitmap): Atur {
+        val dasar = otomatis(src)
+        return Atur(
+            tajam = (dasar.tajam * 0.52f).roundToInt().coerceIn(28, 50),
+            detail = (dasar.detail * 0.25f).roundToInt().coerceIn(8, 20),
+            noise = (dasar.noise * 0.75f).roundToInt().coerceIn(18, 55),
+            kontras = (dasar.kontras * 0.45f).roundToInt().coerceIn(4, 12),
+            warna = (dasar.warna * 0.50f).roundToInt().coerceIn(4, 12)
+        )
+    }
 }

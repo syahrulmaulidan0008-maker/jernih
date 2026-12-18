@@ -62,14 +62,20 @@ object Faststart {
         }
     }
 
-    private fun durasi(f: File): Long? = try {
+    private fun durasi(f: File): Long? {
         val m = MediaMetadataRetriever()
-        m.setDataSource(f.absolutePath)
-        val d = m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLong()
-        val fr = m.getFrameAtTime(0)
-        m.release()
-        if (fr == null) null else d
-    } catch (e: Exception) { null }
+        try {
+            m.setDataSource(f.absolutePath)
+            val d = m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLong()
+            val fr = m.getFrameAtTime(0)
+            if (fr != null && !fr.isRecycled) fr.recycle()
+            return if (fr == null) null else d
+        } catch (e: Exception) {
+            return null
+        } finally {
+            try { m.release() } catch (_: Exception) {}
+        }
+    }
 
     fun moovDiDepan(f: File): Boolean = try {
         RandomAccessFile(f, "r").use { r ->

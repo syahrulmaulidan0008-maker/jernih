@@ -6,20 +6,24 @@ import kotlin.math.min
 /**
  * Perencana kualitas video untuk Status WhatsApp.
  *
- * Penyebab utama video "burik" bukan kurang piksel, melainkan kurang bit per piksel. Video 1080p/60 fps
- * yang dipaksa muat di 16 MB selama 60 detik hanya mendapat sekitar 0,016 bit per piksel, jauh di bawah
- * batas wajar H.264 (sekitar 0,07). Encoder lalu menghaluskan semuanya menjadi balok. Perencana ini memilih
- * resolusi dan frame rate yang masih bisa dibiayai anggaran bit, bukan sebaliknya.
+ * Prioritas mode Otomatis:
+ * 1) Jangan memperbesar sumber.
+ * 2) Pertahankan cadence/FPS sumber (maksimum 60 fps pada mode otomatis).
+ * 3) Turunkan resolusi lebih dahulu agar anggaran bitrate cukup.
+ * 4) Turunkan ke 30 fps hanya jika resolusi minimum pun tidak cukup bersih.
+ *
+ * Angka BPP adalah heuristik untuk membantu memilih kompromi, bukan jaminan kualitas
+ * setelah WhatsApp melakukan pemrosesan ulang di server.
  */
 object Perencana {
-    /** Bit per piksel per frame minimal agar H.264 tampak bersih. */
-    const val BPP_TARGET = 0.07f
-    /** Encoder HP tanpa B-frame butuh lebih banyak bit, jadi 60 fps hanya dipilih bila bit benar-benar lapang. */
-    private const val BPP_60FPS = 0.09f
-    /** Di atas ini mata nyaris tidak melihat selisih, tetapi file dan waktu unggah terus membengkak. */
+    /** Ambang minimum praktis untuk video yang di-encode ulang. */
+    const val BPP_TARGET = 0.06f
+    /** Cadence tinggi tetap dipertahankan selama anggaran bit per piksel masih layak. */
+    private const val BPP_PERTAHANKAN_FPS = 0.055f
+    /** Batas atas supaya tidak memakai bitrate tanpa manfaat visual yang sepadan. */
     private const val BPP_MAKS = 0.20f
     private const val BPS_SUARA = 128_000
-    private const val BPS_MIN = 500_000
+    private const val BPS_MIN = 64_000
     private const val BPS_MAKS = 20_000_000
 
     enum class Tingkat(val label: String) {
@@ -32,6 +36,51 @@ object Perencana {
     const val FPS_OTOMATIS = 0
     const val FPS_ASLI = 1
     const val FPS_30 = 2
+
+    /** Metadata sumber untuk memutuskan apakah file aman dipertahankan tanpa encode ulang. */
+    class Sumber(
+        val mimeKontainer: String,
+        val mimeVideo: String,
+        val mimeAudio: String,
+        val lebar: Int,
+        val tinggi: Int,
+        val fps: Float,
+        val durasiS: Double,
+        val ukuranByte: Long
+    )
+
+    /** Perkiraan bit video per piksel per frame dari ukuran file sumber. */
+    fun bppSumber(s: Sumber): Float {
+        if (s.ukuranByte <= 0L || s.durasiS <= 0.0 || s.lebar <= 0 || s.tinggi <= 0 || s.fps <= 0f) return 0f
+        val totalBps = s.ukuranByte.toDouble() * 8.0 / s.durasiS
+        val audioBps = if (s.mimeAudio == "audio/mp4a-latm") 128_000.0 else 0.0
+        val videoBps = (totalBps - audioBps).coerceAtLeast(0.0)
+        return (videoBps / (s.lebar.toDouble() * s.tinggi * s.fps)).toFloat()
+    }
+
+    /**
+     * True hanya bila sumber sudah berupa MP4/AVC yang cocok, cukup bersih, berada dalam batas file,
+     * dan tidak ada permintaan edit. Pemeriksaan ini sengaja konservatif: bila ragu, encode ulang.
+     */
+    fun bolehPertahankanAsli(
+        s: Sumber,
+        batasMb: Int,
+        modeRes: Int,
+        modeFps: Int,
+        efekNetral: Boolean,
+        audioAsli: Boolean,
+        klipUtuh: Boolean
+    ): Boolean {
+        if (modeRes != RES_OTOMATIS || modeFps != FPS_OTOMATIS || !efekNetral || !audioAsli || !klipUtuh) return false
+        if (s.mimeKontainer != "video/mp4" || s.mimeVideo != "video/avc") return false
+        if (s.mimeAudio.isNotEmpty() && s.mimeAudio != "audio/mp4a-latm") return false
+        if (s.ukuranByte < 2048L || s.durasiS <= 0.0 || s.durasiS > 60.5) return false
+        if (s.fps < 20f || s.fps > 60.5f) return false
+        if (min(s.lebar, s.tinggi) > 1080 || max(s.lebar, s.tinggi) > 1920) return false
+        if (batasMb > 0 && s.ukuranByte > batasMb.toLong() * 1024L * 1024L) return false
+        val ambang = if (s.fps > 30.5f) BPP_PERTAHANKAN_FPS else BPP_TARGET
+        return bppSumber(s) >= ambang
+    }
 
     class Masukan(
         val lebar: Int,
@@ -66,10 +115,14 @@ object Perencana {
 
     private fun genap(v: Float) = max(2, v.toInt() / 2 * 2)
 
-    private fun ukuran(m: Masukan, sisiTarget: Int): Pair<Int, Int> {
+    /**
+     * Mode Otomatis tidak pernah melakukan upscale. Upscale hanya dilakukan jika pengguna
+     * secara eksplisit memilih target 720p/1080p.
+     */
+    private fun ukuran(m: Masukan, sisiTarget: Int, bolehNaik: Boolean): Pair<Int, Int> {
         val pendek = max(2, min(m.lebar, m.tinggi))
-        // Tidak pernah memperbesar sumber: piksel tambahan tidak menambah detail, hanya menghabiskan bit.
-        val skala = min(1f, sisiTarget.toFloat() / pendek)
+        val batasSkala = if (bolehNaik) 2f else 1f
+        val skala = min(batasSkala, sisiTarget.toFloat() / pendek)
         return Pair(genap(m.lebar * skala), genap(m.tinggi * skala))
     }
 
@@ -91,16 +144,18 @@ object Perencana {
     }
 
     private fun fpsPilihan(m: Masukan, bps: (Float) -> Double, w: Int, h: Int): Float {
-        val a = if (m.fpsAsli > 0f) m.fpsAsli else 30f
+        val asli = if (m.fpsAsli > 0f) m.fpsAsli else 30f
         return when (m.modeFps) {
-            FPS_ASLI -> a
-            FPS_30 -> min(a, 30f)
+            FPS_ASLI -> asli
+            FPS_30 -> min(asli, 30f)
             else -> {
-                if (a <= 30.5f) a
+                // Mode otomatis menjaga 24/25/30/50/60 fps sumber. Untuk sumber di atas 60,
+                // 60 fps menjadi batas aman pemrosesan dan ukuran file.
+                val target = min(asli, 60f)
+                if (target <= 30.5f) target
                 else {
-                    val tinggi = min(a, 60f)
-                    val bpp = bps(tinggi) / (w.toDouble() * h * tinggi)
-                    if (bpp >= BPP_60FPS) tinggi else 30f
+                    val bpp = bps(target) / (w.toDouble() * h * target)
+                    if (bpp >= BPP_PERTAHANKAN_FPS) target else 30f
                 }
             }
         }
@@ -108,7 +163,6 @@ object Perencana {
 
     /** Skor kebersihan dari bit per piksel saja (0..100). */
     private fun skorBpp(bpp: Float): Float {
-        // Titik (bpp, skor) mengikuti pengalaman visual H.264 pada encoder HP.
         val t = arrayOf(0.0f to 0f, 0.02f to 12f, 0.045f to 40f, 0.07f to 65f, 0.11f to 86f, 0.16f to 100f)
         if (bpp <= t.first().first) return t.first().second
         for (i in 1 until t.size) {
@@ -120,7 +174,6 @@ object Perencana {
         return 100f
     }
 
-    /** Bersih saja tidak cukup: 540p yang bersih tetap lebih lembut daripada 1080p yang bersih. */
     private fun faktorResolusi(sisi: Int) = when {
         sisi >= 1000 -> 1.0f
         sisi >= 700 -> 0.95f
@@ -138,51 +191,79 @@ object Perencana {
         else -> Tingkat.RENDAH
     }
 
-    /** Kekuatan efek: 1,0 bila bit lapang, turun sampai 0,4 bila bit sempit. */
-    fun kekuatan(bpp: Float): Float = ((bpp - 0.03f) / (0.085f - 0.03f)).coerceIn(0.4f, 1f)
+    /** Kekuatan efek turun saat bit menipis; sumber berkualitas tinggi dapat memakai nilai netral. */
+    fun kekuatan(bpp: Float): Float = ((bpp - 0.025f) / (0.085f - 0.025f)).coerceIn(0.35f, 1f)
+
+    private fun kandidatOtomatis(pendek: Int): List<Int> =
+        listOf(1080, 720, 540, 480, 360).map { min(it, pendek) }.distinct()
 
     fun rencanakan(m: Masukan): Rencana {
         val pendek = max(2, min(m.lebar, m.tinggi))
-        val a = if (m.fpsAsli > 0f) m.fpsAsli else 30f
+        val fpsAsli = if (m.fpsAsli > 0f) m.fpsAsli else 30f
         var sisi: Int
+        var fpsOtomatisTerpilih: Float? = null
         var turun = false
+
         when (m.modeRes) {
             RES_720 -> sisi = 720
             RES_1080 -> sisi = 1080
             else -> {
-                // Otomatis: resolusi tertinggi yang masih memberi bit per piksel cukup pada 30 fps.
-                val kandidat = listOf(1080, 720, 540, 480).map { min(it, pendek) }.distinct()
-                sisi = kandidat.last()
-                for (k in kandidat) {
-                    val (w, h) = ukuran(m, k)
-                    val f = if (m.modeFps == FPS_ASLI) a else min(a, 30f)
-                    val bpp = anggaranBps(m, k, f) / (w.toDouble() * h * f)
-                    if (bpp >= BPP_TARGET) { sisi = k; break }
+                // Pertahankan FPS lebih dahulu; resolusi diturunkan sebelum gerakan dikurangi.
+                // Untuk 60 fps, gunakan ambang sedikit lebih longgar daripada 30 fps.
+                val kandidat = kandidatOtomatis(pendek)
+                val targetFps = when (m.modeFps) {
+                    FPS_ASLI -> fpsAsli
+                    FPS_30 -> min(fpsAsli, 30f)
+                    else -> min(fpsAsli, 60f)
                 }
+                val ambang = if (targetFps > 30.5f) BPP_PERTAHANKAN_FPS else BPP_TARGET
+                var terpilih: Int? = null
+                for (k in kandidat) {
+                    val (cw, ch) = ukuran(m, k, bolehNaik = false)
+                    val bpp = anggaranBps(m, k, targetFps) / (cw.toDouble() * ch * targetFps)
+                    if (bpp >= ambang) { terpilih = k; break }
+                }
+                if (terpilih == null && m.modeFps == FPS_OTOMATIS && targetFps > 30.5f) {
+                    // Hanya bila ukuran minimum tak cukup, turunkan cadence ke 30 fps.
+                    for (k in kandidat) {
+                        val (cw, ch) = ukuran(m, k, bolehNaik = false)
+                        val bpp = anggaranBps(m, k, 30f) / (cw.toDouble() * ch * 30f)
+                        if (bpp >= BPP_TARGET) { terpilih = k; break }
+                    }
+                    // Bahkan bila 30 fps pun belum mencapai ambang, pilih resolusi terendah
+                    // dan beri tahu pengguna melalui saran kualitas. Jangan berpura-pura 60 fps aman.
+                    fpsOtomatisTerpilih = 30f
+                }
+                sisi = terpilih ?: kandidat.last()
+                if (fpsOtomatisTerpilih == null && m.modeFps == FPS_OTOMATIS) fpsOtomatisTerpilih = targetFps
             }
         }
-        val (w, h) = ukuran(m, sisi)
-        val fps = fpsPilihan(m, { f -> anggaranBps(m, sisi, f) }, w, h)
+
+        val bolehNaik = m.modeRes != RES_OTOMATIS
+        val (w, h) = ukuran(m, sisi, bolehNaik)
+        val fps = fpsOtomatisTerpilih ?: fpsPilihan(m, { f -> anggaranBps(m, sisi, f) }, w, h)
         val bps = min(anggaranBps(m, sisi, fps), w.toDouble() * h * fps * BPP_MAKS).coerceAtLeast(BPS_MIN.toDouble())
         val bpp = (bps / (w.toDouble() * h * fps)).toFloat()
-        // Resolusi dipilih pengguna terlalu mahal untuk anggaran: tetap dihormati, tetapi kualitasnya dilaporkan jujur.
-        if (m.modeRes != RES_OTOMATIS && sisi > pendek) turun = true
+        // Tandai hanya bila target manual tak tercapai karena pembesaran dibatasi maksimal 2x.
+        if (m.modeRes != RES_OTOMATIS && min(w, h) < sisi) turun = true
         val mb = (bps + if (m.adaSuara) BPS_SUARA else 0) * m.durasiS / 8 / 1048576
-        val sk = skor(bpp, min(w, h))
+        val sk = skor(bpp, min(min(w, h), pendek))
         return Rencana(w, h, fps, bps.toInt(), bpp, sk, tingkat(sk), mb, kekuatan(bpp), turun)
     }
 
-    /** Menjelaskan kepada pengguna mengapa kualitasnya begini dan apa yang bisa dilakukan. */
+    /** Menjelaskan pilihan kualitas dan menyebutkan jika FPS perlu dikurangi. */
     fun saran(r: Rencana, m: Masukan): String {
         val dur = "%.0f".format(m.durasiS)
-        return when (r.tingkat) {
+        val fpsNote = if (m.modeFps == FPS_OTOMATIS && m.fpsAsli > r.fps + 1f)
+            " Gerakan sumber ${m.fpsAsli.toInt()} fps diturunkan ke ${r.fps.toInt()} fps karena bitrate tidak cukup pada resolusi minimum." else ""
+        val dasar = when (r.tingkat) {
             Tingkat.SANGAT_BAGUS, Tingkat.BAGUS ->
-                "Bit cukup untuk ${r.resolusi}p pada ${r.fps.toInt()} fps. Aman dikirim ke Status."
+                "Anggaran bit mendukung ${r.resolusi}p pada ${r.fps.toInt()} fps. WhatsApp tetap dapat mengompres ulang Status."
             Tingkat.CUKUP ->
-                "Bit agak sempit untuk $dur detik. Potong durasi atau pilih batas 32 MB agar lebih bersih."
+                "Bit agak sempit untuk $dur detik. Pilih batas 32 MB atau kirim klip lebih pendek agar gambar lebih bersih."
             Tingkat.RENDAH ->
-                "Bit terlalu sempit untuk ${r.resolusi}p pada ${r.fps.toInt()} fps, hasilnya akan berbintik. " +
-                    "Pilih 30 fps, batas 32 MB, atau kirim klip lebih pendek."
+                "Bit terlalu sempit untuk ${r.resolusi}p pada ${r.fps.toInt()} fps; hasil dapat berbintik. Pilih batas 32 MB atau klip lebih pendek."
         }
+        return dasar + fpsNote
     }
 }

@@ -30,35 +30,67 @@ jobs:
           gomobile bind -target=android/arm64,android/arm -androidapi 24 -o ../app/libs/wa.aar .
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: "8.11.1" }
-      - name: Rakit APK
+      - name: Siapkan penandatanganan
+        id: signing
         env:
+          KS_B64: ${{ secrets.KS_B64 }}
           KS_PASS: ${{ secrets.KS_PASS }}
         run: |
-          echo "${{ secrets.KS_B64 }}" | base64 -d > $RUNNER_TEMP/ks.jks
-          export KS_PATH=$RUNNER_TEMP/ks.jks
-          set -o pipefail
-          gradle assembleRelease 2>&1 | tee $RUNNER_TEMP/gradle.log
-          mkdir -p hasil
-          cd app/build/outputs/apk/release
-          ls -la
-          cp app-arm64-v8a-release.apk ../../../../../hasil/Pixora-arm64.apk
-          cp app-armeabi-v7a-release.apk ../../../../../hasil/Pixora-arm32.apk
-          cp app-universal-release.apk ../../../../../hasil/Pixora-universal.apk
-      - name: Laporkan galat
-        if: failure()
+          if [ -n "$KS_B64" ] && [ -n "$KS_PASS" ]; then
+            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/ks.jks"
+            echo "KS_PATH=$RUNNER_TEMP/ks.jks" >> "$GITHUB_ENV"
+            echo "KS_PASS=$KS_PASS" >> "$GITHUB_ENV"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "Keystore rilis belum disetel; membuat APK debug yang dapat dipasang untuk pengujian."
+          fi
+      - name: Rakit APK rilis
+        if: steps.signing.outputs.signed == 'true'
         run: |
-          grep -E "^e: |error:|What went wrong|Execution failed|Unresolved|FAILED" $RUNNER_TEMP/gradle.log | cut -c1-300 | head -60 > /tmp/galat.txt || true
-          [ -s /tmp/galat.txt ] || echo "tidak ada galat kompilasi terdeteksi" > /tmp/galat.txt
-          gh release create galat-${{ github.run_number }} -t "galat ${{ github.run_number }}" -F /tmp/galat.txt --prerelease
-        env: { GH_TOKEN: "${{ github.token }}" }
+          set -o pipefail
+          gradle assembleRelease 2>&1 | tee "$RUNNER_TEMP/gradle.log"
+      - name: Rakit APK debug
+        if: steps.signing.outputs.signed != 'true'
+        run: |
+          set -o pipefail
+          gradle assembleDebug 2>&1 | tee "$RUNNER_TEMP/gradle.log"
+      - name: Kumpulkan APK
+        run: |
+          mkdir -p hasil
+          if [ "${{ steps.signing.outputs.signed }}" = "true" ]; then BUILD_TYPE=release; else BUILD_TYPE=debug; fi
+          for f in app/build/outputs/apk/$BUILD_TYPE/*.apk; do
+            [ -f "$f" ] || continue
+            case "$(basename "$f")" in
+              *arm64-v8a*) cp "$f" hasil/Pixora-arm64.apk ;;
+              *armeabi-v7a*) cp "$f" hasil/Pixora-arm32.apk ;;
+              *universal*) cp "$f" hasil/Pixora-universal.apk ;;
+            esac
+          done
+          test -n "$(find hasil -maxdepth 1 -name '*.apk' -print -quit)"
       - name: Periksa APK
         run: |
           BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
           for f in hasil/*.apk; do
             echo "== $f"
-            unzip -tq $f
-            $BT/apksigner verify --verbose --print-certs $f | head -8
-            $BT/aapt2 dump badging $f | grep -E "^package|sdkVersion|native-code|launchable"
+            unzip -tq "$f"
+            $BT/apksigner verify --verbose --print-certs "$f" | head -8
+            $BT/aapt2 dump badging "$f" | grep -E "^package|sdkVersion|native-code|launchable"
           done
-      - run: gh release create v${{ github.run_number }} hasil/*.apk -t "Pixora ${{ github.run_number }}" -n "APK Pixora. Pilih Pixora-arm64.apk untuk HP modern, Pixora-arm32.apk untuk HP lama."
-        env: { GH_TOKEN: "${{ github.token }}" }
+      - name: Unggah APK ke Release
+        run: |
+          if [ "${{ steps.signing.outputs.signed }}" = "true" ]; then
+            gh release create v${{ github.run_number }} hasil/*.apk -t "Pixora 3.8 - APK rilis" -n "APK Pixora 3.8 yang ditandatangani untuk distribusi."
+          else
+            gh release create uji-${{ github.run_number }} hasil/*.apk -t "Pixora 3.8 - APK uji" -n "APK debug ditandatangani debug key Android; untuk pengujian, bukan distribusi Play Store."
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Laporkan galat
+        if: failure()
+        run: |
+          grep -E "^e: |error:|What went wrong|Execution failed|Unresolved|FAILED" "$RUNNER_TEMP/gradle.log" | cut -c1-300 | head -60 > /tmp/galat.txt || true
+          [ -s /tmp/galat.txt ] || echo "Build gagal; periksa log job GitHub Actions." > /tmp/galat.txt
+          gh release create galat-${{ github.run_number }} -t "galat ${{ github.run_number }}" -F /tmp/galat.txt --prerelease || true
+        env:
+          GH_TOKEN: ${{ github.token }}

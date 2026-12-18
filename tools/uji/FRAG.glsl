@@ -54,13 +54,13 @@ void main() {
 
   // 3. Detail halus: kontras lokal pada skala lebih besar, lembut dan dibatasi.
   vec3 ring = (tex(p + vec2(2.5 * dx, 0.0)) + tex(p + vec2(-2.5 * dx, 0.0)) + tex(p + vec2(0.0, 2.5 * dy)) + tex(p + vec2(0.0, -2.5 * dy))) * 0.25;
-  float d2 = coring(yBase - lum(ring), 0.010 + 0.02 * uDenoise);
-  d2 = clamp(d2, -0.10, 0.10);
-  d2 *= 1.0 - 0.5 * smoothstep(0.05, 0.10, abs(d2));
-  outc += vec3(0.55 * uDetail * d2);
+  float d2 = coring(yBase - lum(ring), 0.014 + 0.025 * uDenoise);
+  d2 = clamp(d2, -0.055, 0.055);
+  d2 *= 1.0 - 0.65 * smoothstep(0.035, 0.075, abs(d2));
+  outc += vec3(0.30 * uDetail * d2);
 
-  // Penjaga halo: hasil tidak boleh keluar jauh dari nilai terendah/tertinggi di sekitarnya.
-  outc = clamp(outc, mn - 0.03, mx + 0.03);
+  // Penjaga halo lebih ketat: detail tambahan tidak boleh membuat kontur seperti garis putih/hitam.
+  outc = clamp(outc, mn - 0.015, mx + 0.015);
   outc = clamp(outc, 0.0, 1.0);
   outc = (outc - 0.5) * (1.0 + uContrast) + 0.5;
   float l = lum(outc);

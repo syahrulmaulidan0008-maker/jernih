@@ -1,3 +1,79 @@
+# Pixora 3.8 - Original Preservation dan kelancaran gerak
+
+Tujuan revisi: video perangkat yang sudah bagus tidak diproses ulang tanpa alasan; jika encode ulang diperlukan, Pixora memprioritaskan cadence/FPS sumber dan menurunkan resolusi lebih dahulu. WhatsApp tetap dapat melakukan kompresi ulang pada Status, sehingga kualitas akhir di WhatsApp tidak dapat dijamin identik dengan file sumber.
+
+## Perubahan 3.8
+
+- `MainActivity.kt`: preset video **Otomatis** kini netral bila perkiraan bitrate per piksel sumber menunjukkan kualitas memadai. Ketajaman, detail, kontras, saturasi, dan deblocking tidak diterapkan tanpa kebutuhan. Sumber berbitrate rendah tetap memakai auto-enhancement konservatif. Ambang bitrate dibuat lebih longgar untuk HEVC/AV1 karena efisiensi codec berbeda.
+- `MainActivity.kt`: menambahkan pemeriksaan format, codec, FPS, resolusi, durasi, ukuran file, suara, dan status pengaturan. Bila sumber merupakan MP4/H.264 dengan audio AAC (atau tanpa audio), berukuran di bawah batas, durasi maksimal 60 detik, resolusi hingga 1080p/1920 sisi panjang, cadence 20–60 fps, dan tidak ada edit/mute, Pixora menyalin file asli tanpa encode ulang. Pemindahan `moov` untuk fast-start hanya mengubah tata letak indeks MP4, bukan mengompresi ulang stream. Jika validasi gagal, Pixora otomatis kembali ke jalur encode normal.
+- `MainActivity.kt`: preview dan ekspor sama-sama menggunakan nol deblocking untuk preset netral; video bagus tidak dihaluskan hanya karena resolusinya rendah.
+- `Perencana.kt`: mode Otomatis tidak melakukan upscale. Jika encode ulang diperlukan, mode Otomatis mencoba mempertahankan FPS sumber hingga 60 dengan menurunkan resolusi terlebih dahulu. FPS diturunkan ke 30 hanya jika resolusi terendah pun tidak memenuhi ambang bitrate heuristik. Pilihan manual 720p/1080p tetap dapat melakukan upscale maksimal 2x.
+- `Perencana.kt`: ditambahkan `Sumber`, `bppSumber`, dan `bolehPertahankanAsli` sebagai logika keputusan stream-copy yang dapat diuji terpisah.
+- `app/build.gradle.kts`: versi menjadi 3.8 / versionCode 17.
+- `tools/uji/UjiPerencana.kt`: menambahkan regresi mode tanpa upscale, retensi 60 fps, fallback 30 fps untuk klip sangat panjang/bitrate sangat rendah, batas upscale manual, dan gerbang original-preservation.
+- Jalur kirim `KirimService.kt`/`go/wa.go` membaca dan mengunggah berkas hasil secara langsung; tidak ada encode video kedua di sisi klien. Thumbnail dibuat terpisah. WhatsApp masih dapat memproses ulang Status di server/perangkat penerima.
+- `.github/workflows/apk.yml`: bila secret keystore tersedia, CI membuat APK rilis; bila tidak, CI membuat APK debug bertanda tangan debug agar perubahan tetap bisa dipasang untuk pengujian. APK debug bukan untuk distribusi publik.
+
+## Pengujian yang dijalankan pada revisi 3.8
+
+- `Perencana.kt` + `tools/uji/UjiPerencana.kt` dikompilasi dengan Kotlin 1.9.0 dan seluruh skenario lulus, termasuk sumber H.264/AAC 30 fps, 60 fps, tanpa audio, batas ukuran, pemotongan, format/codec yang tidak didukung, serta kondisi yang harus memaksa encode ulang.
+- Uji perencana menunjukkan contoh 1080p60, 60 detik, batas 16 MB memilih 540p60; resolusi diturunkan sebelum FPS. Contoh 1080p60, 15 detik, batas 32 MB mempertahankan 1080p60. Klip sangat panjang dengan bitrate tak cukup jatuh ke 360p30 dan diberi peringatan.
+- Empat shader aktif (`VERT`, `FRAG_DEBLOK`, `FRAG`, `FRAG_SKALA`) berhasil dikompilasi sebagai GLSL ES 1.00 pada driver Mesa/EGL ES 2.0.
+- Simulasi GPU sintetis deblocking: loncatan rata-rata pada batas kisi 8x8 turun dari 12,000 menjadi 7,586; tepi objek kontras tinggi berubah dari 70,094 menjadi 70,078. Ini pola uji buatan, bukan bukti kualitas pada rekaman kamera.
+- Smoke test pembuat frame sintetis (`PIXORA_TEST_FRAMES=1`) lulus.
+- Uji Faststart pada berkas MP4 sintetis lulus: `moov` dipindahkan sebelum `mdat` dan offset `stco` diperbarui dengan benar. Tes ini memakai stub `MediaMetadataRetriever`; bukan uji decoder Android.
+- `Enhancer.kt` + stub Bitmap berhasil dikompilasi dan uji rentang Auto Video lulus. Smoke test helper pemilihan frame dan koreksi ukuran juga lulus.
+- Pemeriksaan parser Kotlin pada file aktivitas tidak menemukan diagnostic sintaks. Karena Android SDK dan dependensi Android/Media3 tidak tersedia lokal, diagnostic referensi yang tak ter-resolve saat parsing mandiri bukan hasil build aplikasi.
+
+## Belum terverifikasi / batasan
+
+- APK Android penuh belum dibangun pada lingkungan ini. Arsip sumber tidak membawa Android SDK, Gradle wrapper, maupun `app/libs/wa.aar`; jalankan GitHub Actions untuk validasi build sebenarnya.
+- Jalur copy asli dan fallback encode belum diuji pada perangkat Android nyata dengan beragam provider `content://`, metadata rotasi, codec hardware, dan MP4 fragmented. Jika provider tidak memberi ukuran/MIME yang dapat dipercaya, Pixora memilih encode normal.
+- Penentuan kualitas sumber menggunakan estimasi ukuran file, durasi, resolusi, FPS, dan codec; ini heuristik, bukan analisis visual menyeluruh. Video dengan bitrate tinggi tetapi sudah memiliki artefak berat mungkin tetap diklasifikasikan sebagai sumber yang layak dipertahankan.
+- Mode Otomatis tidak dapat mengontrol transcode WhatsApp setelah upload. Status dapat tetap dikompresi atau diturunkan kualitasnya oleh server/perangkat penerima.
+- Tidak ada interpolasi frame baru. FPS 24/25/30/50/60 dipertahankan bila anggaran memadai; sumber di atas 60 FPS dibatasi ke 60 dalam mode Otomatis. Frame interpolation bukan bagian revisi ini.
+- Hasil akhir harus diuji dengan video nyata dari setidaknya beberapa perangkat dan dibandingkan pada file sumber, file ekspor Pixora, serta Status WhatsApp di perangkat penerima.
+
+---
+
+# Pixora 3.6 - Penghalus kotak dan pembesaran tajam untuk sumber beresolusi rendah
+
+Keluhan: video sumber 576p tampak berkotak-kotak dan terasa patah-patah setelah dijernihkan.
+
+## Dugaan penyebab (belum terbukti di perangkat)
+
+1. Kotak berasal dari kompresi video SUMBER (balok 8x8/16x16). Peredam noise 3x3 lama terlalu kecil untuk
+   menghapus langkah warna di batas balok, dan "Detail halus" 100 justru ikut menegaskannya.
+2. Sumber 576p tidak pernah diperbesar (aturan 3.4), jadi pemutar yang memperbesar secara bilinear membuat
+   kotaknya makin terlihat saat layar penuh.
+
+## Perubahan
+
+- `JernihEffect.kt`: `DeblokEffect` baru, filter bilateral 5x5 pada luma dan kroma. Langkah kecil (balok) diratakan,
+  tepi sungguhan dipertahankan. Dijalankan sebelum pembesaran. `SkalaEffect` kini bisa memperbesar (paling banyak 2x)
+  dengan Catmull-Rom bikubik yang dibatasi ke min/max 2x2 terdekat (tanpa halo).
+- `Perencana.kt`: pada mode Otomatis, sumber di bawah 720p mencoba 720p dulu dan turun ke ukuran asli bila bit tidak
+  cukup (ambang tetap 0,07 bit per piksel). Skor kualitas memakai resolusi asli, bukan hasil pembesaran.
+- `MainActivity.kt`: rantai efek pratinjau dan ekspor menjadi Deblok -> Skala -> Jernih. Kekuatan deblok mengikuti slider
+  "Kurangi noise" dan naik sendiri untuk sumber <= 720p. Sumber > 1080p dilewati (biaya GPU).
+- Versi 3.6 / versionCode 15.
+
+## Bukti
+
+| Pemeriksaan | Hasil |
+|---|---|
+| Validasi 4 shader (VERT, FRAG_SKALA, FRAG_DEBLOK, FRAG) dengan glslang ES 1.00 | Lolos, kontrol negatif terdeteksi |
+| Kompilasi `Perencana.kt` dengan kotlinc 2.0.21 dan uji JVM | Lolos |
+| Build APK penuh | Lewat GitHub Actions (lihat run untuk commit ini) |
+
+## Belum terverifikasi
+
+- Tampilan hasil di HP nyata. Efek deblok dan pembesaran hanya divalidasi sintaksnya, belum dilihat hasil visualnya.
+- Pembesaran memakai lebih banyak piksel, jadi pada klip panjang dengan batas 16 MB perencana tetap di ukuran asli.
+- "Patah-patah" sebagai gerak (bukan kotak) tidak ditangani: menambah frame (30 ke 60 fps) butuh estimasi gerak.
+
+---
+
 # Pixora 3.5 - Perbaikan kualitas video dan desain ulang UI Canvas
 
 ## Akar masalah "video burik di Status WhatsApp"
