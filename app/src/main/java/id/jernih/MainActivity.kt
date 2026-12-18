@@ -191,8 +191,9 @@ class MainActivity : Activity(), wa.Events {
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Tema.ink0))
-        window.statusBarColor = Tema.ink1
+        window.statusBarColor = Tema.ink0
         window.navigationBarColor = Tema.ink0
+        if (Build.VERSION.SDK_INT >= 23) window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
         host = FrameLayout(this).apply { setBackgroundColor(Tema.ink0) }
         setContentView(host)
         aurora = AuroraView(this)
@@ -288,7 +289,7 @@ class MainActivity : Activity(), wa.Events {
                 tb.setOnClickListener { aksiKembali() }
                 bar.addView(tb, lp(d(44), d(44)).apply { rightMargin = d(12) })
             }
-            bar.addView(TextView(this).apply { text = title; textSize = 22f; setTextColor(gelap); typeface = Typeface.DEFAULT_BOLD })
+            bar.addView(TextView(this).apply { text = title; textSize = 21f; setTextColor(gelap); typeface = Typeface.DEFAULT_BOLD; maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
             root.addView(bar, lp(-1, -2))
         }
         if (withInfo) info = text("", 14f, redup)
@@ -743,16 +744,24 @@ class MainActivity : Activity(), wa.Events {
         presetIdx = 0
         screen(if (isVideo) "Jernihkan video" else "Jernihkan foto", scroll = false, withInfo = false, back = true)
         out = null; cmpFile = null; gen++; tab = 0; autoAtur = atur
+        root.addView(TextView(this).apply {
+            text = if (isVideo) "Pertahankan kualitas asli. Pixora hanya memperbaiki bagian yang memang perlu." else "Tingkatkan detail foto dengan hasil yang tetap natural."
+            textSize = 12.5f; setTextColor(redup); gravity = Gravity.START
+            maxLines = 2; setPadding(d(4), d(2), d(4), d(8))
+        }, lp(-1, -2))
         val cv = ZoomCompareView(this)
         cmp = cv
         previewBox = FrameLayout(this)
-        root.addView(previewBox, lp(-1, 0).apply { weight = 1f; topMargin = d(8) })
+        root.addView(previewBox, lp(-1, 0).apply { weight = 1f; topMargin = d(12); bottomMargin = d(6) })
+        previewBox.background = bulat(Color.WHITE, 26, Color.parseColor("#DCE8FA"))
+        previewBox.clipToOutline = true
+        previewBox.elevation = d(3).toFloat()
         previewBox.addView(cv, FrameLayout.LayoutParams(-1, -1))
         info = TextView(this).apply {
             textSize = 13f; setTextColor(redup); maxLines = 2; gravity = Gravity.CENTER
             ellipsize = TextUtils.TruncateAt.END; setPadding(0, d(6), 0, d(6))
         }
-        root.addView(info, lp(-1, -2))
+        root.addView(info, lp(-1, -2).apply { topMargin = d(4); bottomMargin = d(4) })
         val pe = KProgress(this).apply { visibility = View.GONE }
         pbExport = pe
         root.addView(pe, lp(-1, d(6)).apply { bottomMargin = d(4) })
@@ -762,14 +771,16 @@ class MainActivity : Activity(), wa.Events {
         root.addView(kb, lp(-1, -2).apply { bottomMargin = d(4) })
         cv.onZoom = { z -> if (z > 1f) note("Zoom ${"%.1f".format(z)}x. Ketuk dua kali untuk kembali.") }
         if (!isVideo) cv.set(prevSrc ?: orig!!, null)
-        note("Cubit untuk zoom. Geser garis untuk membandingkan.")
-        root.addView(tabBar(listOf("Alat", if (isVideo) "Video" else "Hasil"), 0) { tab = it; tampilTab() }, lp(-1, d(52)))
+        note("Geser pembatas untuk membandingkan. Cubit untuk memperbesar detail.")
+        root.addView(tabBar(listOf("Alat", if (isVideo) "Video" else "Hasil"), 0) { tab = it; tampilTab() }, lp(-1, d(50)).apply { topMargin = d(6) })
         panelBox = FrameLayout(this).apply { background = kaca(24) }
-        root.addView(panelBox, lp(-1, (resources.displayMetrics.heightPixels * 0.30f).toInt()).apply { topMargin = d(8) })
+        root.addView(panelBox, lp(-1, (resources.displayMetrics.heightPixels * 0.29f).toInt().coerceAtLeast(d(190))).apply { topMargin = d(10); bottomMargin = d(8) })
+        panelBox.background = KacaDrawable(this, 24f, Color.WHITE)
+        panelBox.elevation = d(2).toFloat()
         val aksi = LinearLayout(this)
-        root.addView(aksi, lp(-1, -2))
-        button("Kirim", false, aksi, 1f, Ikon.KIRIM) { kirimDialog() }
-        button(if (isVideo) "Jernihkan video" else "Terapkan HD", true, aksi, 1.5f, Ikon.KILAT) { if (isVideo) { faktorBr = 1.0; exportVideo(0, 60000, false) } else terapkanFoto() }
+        root.addView(aksi, lp(-1, -2).apply { topMargin = d(6) })
+        button("Pratinjau", false, aksi, 1f, Ikon.MAIN) { if (isVideo) exportVideo(0, 3000, true) else refreshPreview() }
+        button(if (isVideo) "Simpan video" else "Simpan foto", true, aksi, 1.35f, Ikon.KILAT) { if (isVideo) { faktorBr = 1.0; exportVideo(0, 60000, false) } else terapkanFoto() }
         if (isVideo) siapkanPemutar()
         tampilTab()
         if (!isVideo) refreshPreview()
@@ -1083,7 +1094,7 @@ class MainActivity : Activity(), wa.Events {
                 ket.text = "Hasil $w x $h piksel. Asli ${o.width} x ${o.height}."
             }
         }
-        chips(if (isVideo) listOf("Otomatis", "720p", "1080p") else listOf("Asli", "2x", "4x"), resIdx, col) {
+        chips(if (isVideo) listOf("Otomatis", "720p", "1080p") else listOf("Asli", "2x", "4x"), resIdx.coerceIn(0, 2), col) {
             resIdx = it; usang(); ukuran()
             if (isVideo && !sibuk) siapkanPemutar()
         }
@@ -1335,8 +1346,17 @@ class MainActivity : Activity(), wa.Events {
         // dan frame rate sumber; level 4.1 tetap dapat membatasi 60/120 fps.
         // Keyframe tiap 2 detik, bukan 1 detik bawaan Media3: keyframe mahal dan pada bitrate rendah
         // memakan bit yang seharusnya dipakai untuk detail.
-        val vs = VideoEncoderSettings.Builder().setBitrate(br).setBitrateMode(MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR).setiFrameIntervalSeconds(2f)
-        val enc = DefaultEncoderFactory.Builder(this).setRequestedVideoEncoderSettings(vs.build()).setEnableFallback(true).build()
+        // Encoder normal memakai bitrate terencana. Jalur kompatibilitas sengaja TIDAK
+        // memaksakan bitrate/VBR custom: beberapa encoder vendor menolak format tersebut.
+        val enc = if (!cadangan) {
+            val vs = VideoEncoderSettings.Builder().setBitrate(br)
+                .setBitrateMode(MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR)
+                .setiFrameIntervalSeconds(2f).build()
+            DefaultEncoderFactory.Builder(this).setRequestedVideoEncoderSettings(vs)
+                .setEnableFallback(true).build()
+        } else {
+            DefaultEncoderFactory.Builder(this).setEnableFallback(true).build()
+        }
         val ph = ProgressHolder()
         var jalan = true
         fun beres() {
@@ -1389,7 +1409,8 @@ class MainActivity : Activity(), wa.Events {
             return
         }
 
-        val t = Transformer.Builder(this).setVideoMimeType(MimeTypes.VIDEO_H264).setAudioMimeType(MimeTypes.AUDIO_AAC)
+        val t = try {
+            Transformer.Builder(this).setVideoMimeType(MimeTypes.VIDEO_H264).setAudioMimeType(MimeTypes.AUDIO_AAC)
             .setEncoderFactory(enc)
             .addListener(object : Transformer.Listener {
                 override fun onCompleted(c: Composition, r: ExportResult) {
@@ -1439,23 +1460,61 @@ class MainActivity : Activity(), wa.Events {
                     val detailGalat = rincianGalatEkspor(e)
                     if (!cadangan) {
                         note("Pemrosesan frame/GPU tidak cocok di perangkat ini. Pixora mencoba ekspor kompatibilitas tanpa filter GPU. Detail: ${detailGalat.take(170)}")
-                        resIdx = Perencana.RES_720
-                        fpsIdx = if (fpsIdx == Perencana.FPS_ASLI) Perencana.FPS_OTOMATIS else fpsIdx
+                        // Turunkan beban codec secara nyata: 480p/30fps dan encoder default.
+                        // Fallback sebelumnya tetap meminta 720p/60fps + bitrate custom, sehingga
+                        // CodecInfo.configure dapat gagal lagi pada encoder vendor yang terbatas.
+                        resIdx = Perencana.RES_480
+                        fpsIdx = 2 // 30 fps
+                        faktorBr = 1.0
                         tampilTab()
                         // Paksa encode dan matikan seluruh efek video pada percobaan cadangan.
                         // Fallback lama hanya menurunkan resolusi tetapi mengulang shader yang sama.
                         exportVideo(startUs, lenMs, pratinjau, ulang, true, paksaEncode = true)
+                    } else if (resIdx != Perencana.RES_360) {
+                        // Tingkat kompatibilitas kedua: turunkan dimensi keluaran sekali lagi.
+                        // Jangan mengulang shader Pixora; jalur ini tetap memakai efek bawaan Media3.
+                        resIdx = Perencana.RES_360
+                        fpsIdx = 2
+                        faktorBr = 1.0
+                        note("Encoder perangkat masih menolak format 480p. Mencoba profil paling kompatibel 360p/30fps. Detail: ${detailGalat.take(180)}")
+                        tampilTab()
+                        exportVideo(startUs, lenMs, pratinjau, ulang, true, paksaEncode = true)
                     } else {
                         kirimSetelah = false
                         beres()
-                        note("Ekspor kompatibilitas gagal juga. Detail teknis: $detailGalat")
+                        note("Ekspor gagal pada profil kompatibilitas 360p. Detail teknis: $detailGalat")
                     }
                 }
             }).build()
+        } catch (e: Throwable) {
+            val detailGalat = rincianGalatEkspor(e)
+            sibuk = false; layarNyala(false); aurora?.jeda(false); hentiProses()
+            if (!cadangan) {
+                resIdx = Perencana.RES_480; fpsIdx = 2; faktorBr = 1.0
+                note("Konfigurasi encoder awal tidak didukung. Mencoba profil kompatibilitas. Detail: ${detailGalat.take(180)}")
+                tampilTab()
+                exportVideo(startUs, lenMs, pratinjau, ulang, true, paksaEncode = true)
+            } else if (resIdx != Perencana.RES_360) {
+                resIdx = Perencana.RES_360; fpsIdx = 2; faktorBr = 1.0
+                note("Konfigurasi encoder 480p ditolak. Mencoba 360p/30fps. Detail: ${detailGalat.take(180)}")
+                tampilTab()
+                exportVideo(startUs, lenMs, pratinjau, ulang, true, paksaEncode = true)
+            } else {
+                note("Encoder perangkat tidak dapat dikonfigurasi bahkan pada 360p. Detail: $detailGalat")
+            }
+            return
+        }
         trafo = t
-        val komposisi = Composition.Builder(listOf(EditedMediaItemSequence(listOf(main), false)))
-            .setHdrMode(if (cadangan) Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_MEDIACODEC else Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
-            .build()
+        val komposisi = try {
+            Composition.Builder(listOf(EditedMediaItemSequence(listOf(main), false)))
+                .setHdrMode(if (cadangan) Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_MEDIACODEC else Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
+                .build()
+        } catch (e: Throwable) {
+            val detailGalat = rincianGalatEkspor(e)
+            trafo = null; sibuk = false; layarNyala(false); aurora?.jeda(false); hentiProses()
+            note("Gagal menyiapkan komposisi video: $detailGalat")
+            return
+        }
         val batasMacet = if (rc.fps > 61f) 90_000L else 45_000L
         var jejak = ""
         var bergerak = android.os.SystemClock.elapsedRealtime()
@@ -1475,8 +1534,8 @@ class MainActivity : Activity(), wa.Events {
                     try { t.cancel() } catch (e: Throwable) {}
                     trafo = null; sibuk = false; aurora?.jeda(false)
                     if (!cadangan) {
-                        note("Proses macet, mengulang otomatis di 720p...")
-                        resIdx = Perencana.RES_720; fpsIdx = if (fpsIdx == Perencana.FPS_ASLI) Perencana.FPS_OTOMATIS else fpsIdx; tampilTab()
+                        note("Proses macet, mencoba profil kompatibilitas 480p/30fps...")
+                        resIdx = Perencana.RES_480; fpsIdx = 2; faktorBr = 1.0; tampilTab()
                         exportVideo(startUs, lenMs, pratinjau, ulang, true)
                     } else { kirimSetelah = false; beres(); note("Proses video macet di HP ini. Tutup aplikasi lain lalu coba lagi.") }
                     return
@@ -1706,7 +1765,7 @@ class MainActivity : Activity(), wa.Events {
         info.textSize = if (layar == 4) 13f else 14f
         info.typeface = Typeface.DEFAULT
         info.background = null
-        if (layar == 4) info.maxLines = 2
+        if (layar == 4) info.maxLines = 5
         info.setPadding(0, d(6), 0, d(6))
     }
 }

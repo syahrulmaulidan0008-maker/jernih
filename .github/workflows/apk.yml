@@ -1,5 +1,5 @@
 name: apk
-on: [push]
+on: [push, workflow_dispatch]
 permissions: { contents: write }
 jobs:
   build:
@@ -80,9 +80,9 @@ jobs:
       - name: Unggah APK ke Release
         run: |
           if [ "${{ steps.signing.outputs.signed }}" = "true" ]; then
-            gh release create v${{ github.run_number }} hasil/*.apk -t "Pixora 3.8.1 - APK rilis" -n "APK Pixora 3.8.1 yang ditandatangani untuk distribusi."
+            gh release create v${{ github.run_number }} hasil/*.apk -t "Pixora 3.8.2 - APK rilis" -n "APK Pixora 3.8.2 yang ditandatangani untuk distribusi."
           else
-            gh release create uji-${{ github.run_number }} hasil/*.apk -t "Pixora 3.8.1 - APK uji" -n "APK debug ditandatangani debug key Android; untuk pengujian, bukan distribusi Play Store."
+            gh release create uji-${{ github.run_number }} hasil/*.apk -t "Pixora 3.8.2 - APK uji" -n "APK debug ditandatangani debug key Android; untuk pengujian, bukan distribusi Play Store."
           fi
         env:
           GH_TOKEN: ${{ github.token }}

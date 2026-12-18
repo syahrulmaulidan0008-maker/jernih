@@ -35,22 +35,22 @@ import kotlin.math.sin
 
 /** Warna dan ukuran dasar desain Pixora ("Aurora Studio"). Semua komponen di file ini digambar dengan Canvas. */
 object Tema {
-    val ink0 = Color.parseColor("#050A17")
-    val ink1 = Color.parseColor("#0A1534")
-    val aksen = Color.parseColor("#2F7BFF")
-    val aksenTerang = Color.parseColor("#5AA9FF")
-    val sian = Color.parseColor("#22D3EE")
-    val hangat = Color.parseColor("#FFB86B")
-    val teks = Color.parseColor("#F2F6FF")
-    val teks2 = Color.parseColor("#9DB0D3")
-    val teks3 = Color.parseColor("#6B7FA6")
-    val bagus = Color.parseColor("#34D399")
-    val cukup = Color.parseColor("#FBBF24")
-    val rendah = Color.parseColor("#FF6B6B")
-    val kaca = Color.argb(20, 255, 255, 255)
-    val kacaKuat = Color.argb(38, 255, 255, 255)
-    val tepi = Color.argb(46, 255, 255, 255)
-    val tepiRedup = Color.argb(22, 255, 255, 255)
+    val ink0 = Color.parseColor("#F4F8FF")
+    val ink1 = Color.parseColor("#EAF2FF")
+    val aksen = Color.parseColor("#246BFD")
+    val aksenTerang = Color.parseColor("#4B8DFF")
+    val sian = Color.parseColor("#16B9D5")
+    val hangat = Color.parseColor("#F4B86A")
+    val teks = Color.parseColor("#14264F")
+    val teks2 = Color.parseColor("#52678F")
+    val teks3 = Color.parseColor("#7486A7")
+    val bagus = Color.parseColor("#159B75")
+    val cukup = Color.parseColor("#C58A19")
+    val rendah = Color.parseColor("#D94B58")
+    val kaca = Color.argb(238, 255, 255, 255)
+    val kacaKuat = Color.argb(248, 255, 255, 255)
+    val tepi = Color.argb(100, 93, 137, 205)
+    val tepiRedup = Color.argb(55, 93, 137, 205)
 
     fun warnaSkor(skor: Int): Int = when {
         skor >= 85 -> sian
@@ -89,13 +89,13 @@ class AuroraView(ctx: Context) : View(ctx) {
     override fun onDetachedFromWindow() { anim.cancel(); super.onDetachedFromWindow() }
 
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
-        bg = LinearGradient(0f, 0f, 0f, h.toFloat(), intArrayOf(Tema.ink1, Tema.ink0, Tema.ink0), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
+        bg = LinearGradient(0f, 0f, w.toFloat(), h.toFloat(), intArrayOf(Color.parseColor("#EAF3FF"), Color.parseColor("#F8FBFF"), Color.parseColor("#F1F7FF")), floatArrayOf(0f, 0.52f, 1f), Shader.TileMode.CLAMP)
         val r = max(w, h).toFloat()
         radius = floatArrayOf(r * 0.62f, r * 0.55f, r * 0.5f)
         shaders = arrayOf(
-            RadialGradient(0f, 0f, radius[0], Tema.alpha(Tema.aksen, 0.42f), Color.TRANSPARENT, Shader.TileMode.CLAMP),
-            RadialGradient(0f, 0f, radius[1], Tema.alpha(Tema.sian, 0.20f), Color.TRANSPARENT, Shader.TileMode.CLAMP),
-            RadialGradient(0f, 0f, radius[2], Tema.alpha(Tema.hangat, 0.11f), Color.TRANSPARENT, Shader.TileMode.CLAMP)
+            RadialGradient(0f, 0f, radius[0], Tema.alpha(Tema.aksen, 0.13f), Color.TRANSPARENT, Shader.TileMode.CLAMP),
+            RadialGradient(0f, 0f, radius[1], Tema.alpha(Tema.sian, 0.10f), Color.TRANSPARENT, Shader.TileMode.CLAMP),
+            RadialGradient(0f, 0f, radius[2], Tema.alpha(Tema.hangat, 0.07f), Color.TRANSPARENT, Shader.TileMode.CLAMP)
         )
     }
 
@@ -491,7 +491,7 @@ class KGauge(ctx: Context) : View(ctx) {
     private var tata: StaticLayout? = null
     private var lebarTata = 0
 
-    init { background = KacaDrawable(ctx, 24f); minimumHeight = ctx.dp(150f).toInt() }
+    init { background = KacaDrawable(ctx, 24f, Color.WHITE); minimumHeight = ctx.dp(150f).toInt() }
 
     fun set(r: Perencana.Rencana, penjelasan: String) {
         skor = r.skor; label = r.tingkat.label; ringkas = r.ringkas
@@ -521,7 +521,7 @@ class KGauge(ctx: Context) : View(ctx) {
         oval.set(cx - d / 2, top, cx + d / 2, top + d)
         val tebal = context.dp(9f)
         cat.style = Paint.Style.STROKE; cat.strokeWidth = tebal; cat.strokeCap = Paint.Cap.ROUND; cat.shader = null
-        cat.color = Color.argb(34, 255, 255, 255)
+        cat.color = Color.argb(70, 40, 92, 170)
         c.drawArc(oval, 135f, 270f, false, cat)
         val sapu = 270f * (tampil / 100f)
         if (sapu > 0.5f) {
@@ -548,7 +548,7 @@ class KGauge(ctx: Context) : View(ctx) {
 class KLencana(ctx: Context) : View(ctx) {
     private var teks = ""
     private var warna = Tema.sian
-    private val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.DEFAULT_BOLD; textSize = ctx.dp(11.5f); color = Color.WHITE }
+    private val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.DEFAULT_BOLD; textSize = ctx.dp(11.5f); color = Tema.teks }
     private val cat = Paint(Paint.ANTI_ALIAS_FLAG)
     private val rect = RectF()
     fun set(t: String, w: Int) { teks = t; warna = w; requestLayout(); invalidate() }
@@ -556,7 +556,7 @@ class KLencana(ctx: Context) : View(ctx) {
     override fun onDraw(c: Canvas) {
         val h = height.toFloat()
         rect.set(0f, 0f, width.toFloat(), h)
-        cat.style = Paint.Style.FILL; cat.color = Color.argb(150, 5, 10, 23); c.drawRoundRect(rect, h / 2, h / 2, cat)
+        cat.style = Paint.Style.FILL; cat.color = Color.argb(238, 255, 255, 255); c.drawRoundRect(rect, h / 2, h / 2, cat)
         cat.color = warna; c.drawCircle(context.dp(12f), h / 2, context.dp(4f), cat)
         val fm = tp.fontMetrics
         c.drawText(teks, context.dp(22f), h / 2 - (fm.ascent + fm.descent) / 2, tp)

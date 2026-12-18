@@ -33,6 +33,8 @@ object Perencana {
     const val RES_OTOMATIS = 0
     const val RES_720 = 1
     const val RES_1080 = 2
+    const val RES_480 = 3
+    const val RES_360 = 4
     const val FPS_OTOMATIS = 0
     const val FPS_ASLI = 1
     const val FPS_30 = 2
@@ -207,6 +209,8 @@ object Perencana {
         when (m.modeRes) {
             RES_720 -> sisi = 720
             RES_1080 -> sisi = 1080
+            RES_480 -> sisi = 480
+            RES_360 -> sisi = 360
             else -> {
                 // Pertahankan FPS lebih dahulu; resolusi diturunkan sebelum gerakan dikurangi.
                 // Untuk 60 fps, gunakan ambang sedikit lebih longgar daripada 30 fps.
