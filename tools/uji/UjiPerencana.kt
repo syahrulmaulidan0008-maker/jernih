@@ -27,8 +27,15 @@ fun main() {
     cetak("1080p manual 1080x1920 30fps", Masukan(1080,1920,30f,60.0,16,2,0,true))
     cetak("1080p manual + Asli 60fps", Masukan(1080,1920,60f,60.0,16,2,1,true))
     println()
-    println("=== Sumber 720p, user minta 1080p (tidak boleh upscale) ===")
+    println("=== Sumber 720p, user minta 1080p manual (boleh diperbesar, skor jujur) ===")
     cetak("src 720x1280 minta 1080", Masukan(720,1280,30f,20.0,16,2,0,true))
+    println()
+    println("=== Sumber rendah, otomatis (576p dari screenshot, 360p, 480p) ===")
+    for ((d, mb) in listOf(15.0 to 16, 30.0 to 16, 60.0 to 16, 60.0 to 32)) {
+        cetak("src 576x1024 ${d.toInt()}s ${mb}MB 30fps", Masukan(576,1024,30f,d,mb,0,0,true))
+        cetak("src 360x640  ${d.toInt()}s ${mb}MB 30fps", Masukan(360,640,30f,d,mb,0,0,true))
+        cetak("src 480x854  ${d.toInt()}s ${mb}MB 30fps", Masukan(480,854,30f,d,mb,0,0,true))
+    }
     println()
     println("=== Koreksi setelah ekspor melebihi batas (faktor 0.85) ===")
     cetak("1080p30 60s 16MB koreksi .85", Masukan(1080,1920,30f,60.0,16,0,0,true,0.85))

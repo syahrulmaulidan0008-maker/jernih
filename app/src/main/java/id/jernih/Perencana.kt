@@ -68,8 +68,10 @@ object Perencana {
 
     private fun ukuran(m: Masukan, sisiTarget: Int): Pair<Int, Int> {
         val pendek = max(2, min(m.lebar, m.tinggi))
-        // Tidak pernah memperbesar sumber: piksel tambahan tidak menambah detail, hanya menghabiskan bit.
-        val skala = min(1f, sisiTarget.toFloat() / pendek)
+        // Memperbesar paling banyak 2x (dengan filter bikubik tajam di SkalaEffect). Piksel tambahan tidak
+        // menambah detail asli, tetapi tepi jadi lebih tajam daripada diperbesar bilinear oleh pemutar, dan
+        // video sumber rendah tampil HD. Perencana hanya memilihnya bila anggaran bit masih cukup.
+        val skala = min(2f, sisiTarget.toFloat() / pendek)
         return Pair(genap(m.lebar * skala), genap(m.tinggi * skala))
     }
 
@@ -151,7 +153,11 @@ object Perencana {
             RES_1080 -> sisi = 1080
             else -> {
                 // Otomatis: resolusi tertinggi yang masih memberi bit per piksel cukup pada 30 fps.
-                val kandidat = listOf(1080, 720, 540, 480).map { min(it, pendek) }.distinct()
+                // Sumber di bawah 720p: coba 720p dulu (diperbesar), turun ke ukuran asli bila bit tidak cukup.
+                val kandidat = ArrayList<Int>()
+                if (pendek < 720) kandidat.add(min(720, pendek * 2))
+                for (t in listOf(1080, 720, 540, 480)) kandidat.add(min(t, pendek))
+                kandidat.distinct().let { kandidat.clear(); kandidat.addAll(it) }
                 sisi = kandidat.last()
                 for (k in kandidat) {
                     val (w, h) = ukuran(m, k)
@@ -168,7 +174,8 @@ object Perencana {
         // Resolusi dipilih pengguna terlalu mahal untuk anggaran: tetap dihormati, tetapi kualitasnya dilaporkan jujur.
         if (m.modeRes != RES_OTOMATIS && sisi > pendek) turun = true
         val mb = (bps + if (m.adaSuara) BPS_SUARA else 0) * m.durasiS / 8 / 1048576
-        val sk = skor(bpp, min(w, h))
+        // Skor jujur: piksel hasil pembesaran tidak dihitung sebagai resolusi asli.
+        val sk = skor(bpp, min(min(w, h), pendek))
         return Rencana(w, h, fps, bps.toInt(), bpp, sk, tingkat(sk), mb, kekuatan(bpp), turun)
     }
 

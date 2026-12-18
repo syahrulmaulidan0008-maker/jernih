@@ -34,9 +34,26 @@ class JernihEffect(@Volatile var tajam: Float, @Volatile var noise: Float, @Vola
  * Ukuran dihitung dari frame yang benar-benar masuk (sisi pendek menjadi [sisiPendek], rasio aspek
  * dipertahankan, ukuran genap) dan tidak pernah memperbesar. Rumusnya sama dengan [Perencana].
  */
-class SkalaEffect(private val sisiPendek: Int) : GlEffect {
-    override fun toGlShaderProgram(context: Context, useHdr: Boolean): GlShaderProgram = SkalaProgram(sisiPendek, useHdr)
-    override fun isNoOp(inputWidth: Int, inputHeight: Int): Boolean = minOf(inputWidth, inputHeight) <= sisiPendek
+class SkalaEffect(private val sisiPendek: Int, private val bolehNaik: Boolean = false) : GlEffect {
+    override fun toGlShaderProgram(context: Context, useHdr: Boolean): GlShaderProgram = SkalaProgram(sisiPendek, bolehNaik, useHdr)
+    override fun isNoOp(inputWidth: Int, inputHeight: Int): Boolean {
+        val sisi = minOf(inputWidth, inputHeight)
+        return sisi == sisiPendek || (!bolehNaik && sisi < sisiPendek)
+    }
+}
+
+/**
+ * Penghalus kotak (deblocking). Video sumber yang sudah dikompres (kiriman WhatsApp, TikTok, dsb.)
+ * punya balok 8x8 atau 16x16 dengan langkah warna kecil di batas balok. Peredam noise 3x3 terlalu
+ * kecil untuk menghapusnya. Penghalus ini memakai filter bilateral 5x5 pada luma dan kroma: langkah
+ * kecil (balok) diratakan, tepi sungguhan (kontras tinggi) dibiarkan. Dijalankan SEBELUM diperbesar
+ * supaya balok tidak ikut membesar.
+ *
+ * [kekuatan] 0..1. Nilai 0 berarti mati (tidak ada pass sama sekali).
+ */
+class DeblokEffect(@Volatile var kekuatan: Float) : GlEffect {
+    override fun toGlShaderProgram(context: Context, useHdr: Boolean): GlShaderProgram = DeblokProgram(this, useHdr)
+    override fun isNoOp(inputWidth: Int, inputHeight: Int): Boolean = kekuatan <= 0.01f
 }
 
 private const val VERT = """#version 100
@@ -55,10 +72,42 @@ private const val FRAG_SKALA = """#version 100
 precision highp float;
 uniform sampler2D uTexSampler;
 uniform vec2 uSrcTexel;
+uniform vec2 uSrcSize;
 uniform vec2 uRasio;
 varying vec2 vTexSamplingCoord;
+vec3 ambil(vec2 tc) { return texture2D(uTexSampler, tc * uSrcTexel).rgb; }
+vec3 baris(vec2 c, float oy, vec4 wx) {
+  return ambil(c + vec2(-1.0, oy)) * wx.x + ambil(c + vec2(0.0, oy)) * wx.y
+       + ambil(c + vec2(1.0, oy)) * wx.z + ambil(c + vec2(2.0, oy)) * wx.w;
+}
+// Memperbesar dengan Catmull-Rom (bikubik tajam) lalu dibatasi ke nilai terendah/tertinggi 2x2 terdekat
+// supaya tidak ada halo. Jauh lebih tajam dari bilinear bawaan pemutar, tanpa menggandakan kotak sumber.
+vec3 bikubik(vec2 p) {
+  vec2 pos = p * uSrcSize;
+  vec2 c = floor(pos - 0.5) + 0.5;
+  vec2 f = pos - c;
+  vec2 f2 = f * f;
+  vec2 f3 = f2 * f;
+  vec2 w0 = -0.5 * f3 + f2 - 0.5 * f;
+  vec2 w1 = 1.5 * f3 - 2.5 * f2 + 1.0;
+  vec2 w2 = -1.5 * f3 + 2.0 * f2 + 0.5 * f;
+  vec2 w3 = 0.5 * f3 - 0.5 * f2;
+  vec4 wx = vec4(w0.x, w1.x, w2.x, w3.x);
+  vec3 r = baris(c, -1.0, wx) * w0.y + baris(c, 0.0, wx) * w1.y + baris(c, 1.0, wx) * w2.y + baris(c, 2.0, wx) * w3.y;
+  vec3 a = ambil(c);
+  vec3 b = ambil(c + vec2(1.0, 0.0));
+  vec3 d = ambil(c + vec2(0.0, 1.0));
+  vec3 e = ambil(c + vec2(1.0, 1.0));
+  vec3 mn = min(min(a, b), min(d, e));
+  vec3 mx = max(max(a, b), max(d, e));
+  return clamp(r, mn, mx);
+}
 void main() {
   vec2 p = vTexSamplingCoord;
+  if (uRasio.x < 0.999 || uRasio.y < 0.999) {
+    gl_FragColor = vec4(bikubik(p), 1.0);
+    return;
+  }
   if (uRasio.x < 1.3 && uRasio.y < 1.3) {
     gl_FragColor = vec4(texture2D(uTexSampler, p).rgb, 1.0);
     return;
@@ -77,6 +126,37 @@ void main() {
     }
   }
   gl_FragColor = vec4(acc / ws, 1.0);
+}
+"""
+
+private const val FRAG_DEBLOK = """#version 100
+precision highp float;
+uniform sampler2D uTexSampler;
+uniform vec2 uTexel;
+uniform float uKuat;
+varying vec2 vTexSamplingCoord;
+float lum(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
+void main() {
+  vec2 p = vTexSamplingCoord;
+  vec3 c = texture2D(uTexSampler, p).rgb;
+  float yc = lum(c);
+  // Bilateral 5x5: bobot spasial Gauss dikalikan bobot kemiripan luma. Langkah di bawah ~sigma dianggap
+  // balok kompresi dan diratakan, langkah besar dianggap tepi objek dan dipertahankan.
+  float sigma = 0.02 + 0.06 * uKuat;
+  vec3 acc = vec3(0.0);
+  float ws = 0.0;
+  for (int j = -2; j <= 2; j++) {
+    for (int i = -2; i <= 2; i++) {
+      vec3 q = texture2D(uTexSampler, p + vec2(float(i), float(j)) * uTexel).rgb;
+      float d = lum(q) - yc;
+      float r2 = float(i * i + j * j);
+      float w = exp(-r2 * 0.28) * exp(-(d * d) / (2.0 * sigma * sigma));
+      acc += q * w;
+      ws += w;
+    }
+  }
+  vec3 f = acc / max(ws, 0.0001);
+  gl_FragColor = vec4(clamp(mix(c, f, clamp(uKuat * 1.25, 0.0, 1.0)), 0.0, 1.0), 1.0);
 }
 """
 
@@ -202,7 +282,52 @@ private class JernihProgram(private val e: JernihEffect, useHdr: Boolean) : Base
     }
 }
 
-private class SkalaProgram(private val sisiPendek: Int, useHdr: Boolean) : BaseGlShaderProgram(useHdr, 1) {
+private class DeblokProgram(private val e: DeblokEffect, useHdr: Boolean) : BaseGlShaderProgram(useHdr, 1) {
+    private val gl: GlProgram = try {
+        GlProgram(VERT, FRAG_DEBLOK)
+    } catch (x: GlUtil.GlException) {
+        throw VideoFrameProcessingException(x)
+    }
+    private var w = 1
+    private var h = 1
+
+    init {
+        gl.setBufferAttribute("aFramePosition", GlUtil.getNormalizedCoordinateBounds(), GlUtil.HOMOGENEOUS_COORDINATE_VECTOR_SIZE)
+        val id = GlUtil.create4x4IdentityMatrix()
+        gl.setFloatsUniform("uTransformationMatrix", id)
+        gl.setFloatsUniform("uTexTransformationMatrix", id)
+    }
+
+    override fun configure(inputWidth: Int, inputHeight: Int): Size {
+        w = inputWidth
+        h = inputHeight
+        return Size(inputWidth, inputHeight)
+    }
+
+    override fun drawFrame(inputTexId: Int, presentationTimeUs: Long) {
+        try {
+            gl.use()
+            gl.setSamplerTexIdUniform("uTexSampler", inputTexId, 0)
+            gl.setFloatsUniform("uTexel", floatArrayOf(1f / max(1, w), 1f / max(1, h)))
+            gl.setFloatUniform("uKuat", e.kekuatan.coerceIn(0f, 1f))
+            gl.bindAttributesAndUniforms()
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+        } catch (x: GlUtil.GlException) {
+            throw VideoFrameProcessingException(x, presentationTimeUs)
+        }
+    }
+
+    override fun release() {
+        super.release()
+        try {
+            gl.delete()
+        } catch (x: GlUtil.GlException) {
+            throw VideoFrameProcessingException(x)
+        }
+    }
+}
+
+private class SkalaProgram(private val sisiPendek: Int, private val bolehNaik: Boolean, useHdr: Boolean) : BaseGlShaderProgram(useHdr, 1) {
     private val gl: GlProgram = try {
         GlProgram(VERT, FRAG_SKALA)
     } catch (x: GlUtil.GlException) {
@@ -223,8 +348,9 @@ private class SkalaProgram(private val sisiPendek: Int, useHdr: Boolean) : BaseG
     override fun configure(inputWidth: Int, inputHeight: Int): Size {
         iw = max(1, inputWidth)
         ih = max(1, inputHeight)
-        // Tidak pernah memperbesar, rasio aspek tetap, ukuran genap.
-        val skala = minOf(1f, sisiPendek.toFloat() / maxOf(2, minOf(iw, ih)))
+        // Rasio aspek tetap, ukuran genap. Memperbesar hanya bila diminta, dan paling banyak 2x.
+        val dasar = sisiPendek.toFloat() / maxOf(2, minOf(iw, ih))
+        val skala = if (bolehNaik) minOf(2f, dasar) else minOf(1f, dasar)
         ow = maxOf(2, (iw * skala).toInt() / 2 * 2)
         oh = maxOf(2, (ih * skala).toInt() / 2 * 2)
         return Size(ow, oh)
@@ -235,6 +361,7 @@ private class SkalaProgram(private val sisiPendek: Int, useHdr: Boolean) : BaseG
             gl.use()
             gl.setSamplerTexIdUniform("uTexSampler", inputTexId, 0)
             gl.setFloatsUniform("uSrcTexel", floatArrayOf(1f / iw, 1f / ih))
+            gl.setFloatsUniform("uSrcSize", floatArrayOf(iw.toFloat(), ih.toFloat()))
             gl.setFloatsUniform("uRasio", floatArrayOf(iw.toFloat() / max(1, ow), ih.toFloat() / max(1, oh)))
             gl.bindAttributesAndUniforms()
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)

@@ -1,3 +1,41 @@
+# Pixora 3.6 - Penghalus kotak dan pembesaran tajam untuk sumber beresolusi rendah
+
+Keluhan: video sumber 576p tampak berkotak-kotak dan terasa patah-patah setelah dijernihkan.
+
+## Dugaan penyebab (belum terbukti di perangkat)
+
+1. Kotak berasal dari kompresi video SUMBER (balok 8x8/16x16). Peredam noise 3x3 lama terlalu kecil untuk
+   menghapus langkah warna di batas balok, dan "Detail halus" 100 justru ikut menegaskannya.
+2. Sumber 576p tidak pernah diperbesar (aturan 3.4), jadi pemutar yang memperbesar secara bilinear membuat
+   kotaknya makin terlihat saat layar penuh.
+
+## Perubahan
+
+- `JernihEffect.kt`: `DeblokEffect` baru, filter bilateral 5x5 pada luma dan kroma. Langkah kecil (balok) diratakan,
+  tepi sungguhan dipertahankan. Dijalankan sebelum pembesaran. `SkalaEffect` kini bisa memperbesar (paling banyak 2x)
+  dengan Catmull-Rom bikubik yang dibatasi ke min/max 2x2 terdekat (tanpa halo).
+- `Perencana.kt`: pada mode Otomatis, sumber di bawah 720p mencoba 720p dulu dan turun ke ukuran asli bila bit tidak
+  cukup (ambang tetap 0,07 bit per piksel). Skor kualitas memakai resolusi asli, bukan hasil pembesaran.
+- `MainActivity.kt`: rantai efek pratinjau dan ekspor menjadi Deblok -> Skala -> Jernih. Kekuatan deblok mengikuti slider
+  "Kurangi noise" dan naik sendiri untuk sumber <= 720p. Sumber > 1080p dilewati (biaya GPU).
+- Versi 3.6 / versionCode 15.
+
+## Bukti
+
+| Pemeriksaan | Hasil |
+|---|---|
+| Validasi 4 shader (VERT, FRAG_SKALA, FRAG_DEBLOK, FRAG) dengan glslang ES 1.00 | Lolos, kontrol negatif terdeteksi |
+| Kompilasi `Perencana.kt` dengan kotlinc 2.0.21 dan uji JVM | Lolos |
+| Build APK penuh | Lewat GitHub Actions (lihat run untuk commit ini) |
+
+## Belum terverifikasi
+
+- Tampilan hasil di HP nyata. Efek deblok dan pembesaran hanya divalidasi sintaksnya, belum dilihat hasil visualnya.
+- Pembesaran memakai lebih banyak piksel, jadi pada klip panjang dengan batas 16 MB perencana tetap di ukuran asli.
+- "Patah-patah" sebagai gerak (bukan kotak) tidak ditangani: menambah frame (30 ke 60 fps) butuh estimasi gerak.
+
+---
+
 # Pixora 3.5 - Perbaikan kualitas video dan desain ulang UI Canvas
 
 ## Akar masalah "video burik di Status WhatsApp"

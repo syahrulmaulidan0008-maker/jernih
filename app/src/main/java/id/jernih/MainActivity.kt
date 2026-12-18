@@ -139,6 +139,7 @@ class MainActivity : Activity(), wa.Events {
     private var terlihat = true
     private var player: ExoPlayer? = null
     private var vEfek: JernihEffect? = null
+    private var vDeblok: DeblokEffect? = null
     private var tickVideo: Runnable? = null
     private var volAsli = 100
     private var asliMute = false
@@ -163,6 +164,17 @@ class MainActivity : Activity(), wa.Events {
     private fun kaca(r: Int = 24) = KacaDrawable(this, r.toFloat())
     /** [k] adalah pengali kekuatan dari Perencana: bit sempit berarti penajam dilunakkan dan noise diredam lebih banyak. */
     private fun efek(a: Atur, k: Float = 1f) = JernihEffect(a.tajam / 100f * 2.0f * k, min(1f, a.noise / 100f + (1f - k) * 0.15f), a.kontras / 100f * 0.4f, a.warna / 100f * 0.6f, a.detail / 100f * 1.3f * k)
+
+    /**
+     * Kekuatan penghalus kotak 0..1. Mengikuti slider "Kurangi noise" dan naik sendiri untuk sumber
+     * beresolusi rendah (video kiriman yang sudah dikompres). Sumber di atas 1080p dilewati: kotak
+     * kompresinya kecil relatif terhadap bingkai dan biaya GPU-nya besar.
+     */
+    private fun kuatDeblok(a: Atur): Float {
+        if (vW > 0 && min(vW, vH) > 1080) return 0f
+        val dasar = a.noise / 100f * 0.8f + if (vW > 0 && min(vW, vH) <= 720) 0.2f else 0f
+        return dasar.coerceIn(0f, 1f)
+    }
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
@@ -589,7 +601,7 @@ class MainActivity : Activity(), wa.Events {
 
     private fun resetMedia() { cmpFile = null; out = null; volAsli = 100; asliMute = false }
 
-    private fun kembali() { batalEkspor(); player?.release(); player = null; vEfek = null; resetMedia(); home() }
+    private fun kembali() { batalEkspor(); player?.release(); player = null; vEfek = null; vDeblok = null; resetMedia(); home() }
 
     private fun layarNyala(on: Boolean) {
         val flag = android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
@@ -787,6 +799,7 @@ class MainActivity : Activity(), wa.Events {
     private fun terapEfek() {
         val a = atur
         val k = if (vW > 0) rencana().kekuatan else 1f
+        vDeblok?.kekuatan = kuatDeblok(a).coerceAtLeast(0.02f)
         vEfek?.let { it.tajam = a.tajam / 100f * 2.0f * k; it.noise = min(1f, a.noise / 100f + (1f - k) * 0.15f); it.kontras = a.kontras / 100f * 0.4f; it.warna = a.warna / 100f * 0.6f; it.detail = a.detail / 100f * 1.3f * k }
     }
 
@@ -862,7 +875,9 @@ class MainActivity : Activity(), wa.Events {
         val p = ExoPlayer.Builder(this).build()
         p.setMediaItem(MediaItem.fromUri(media!!))
         // Pratinjau memakai rantai efek yang sama dengan hasil supaya tampilannya sama.
-        p.setVideoEffects(listOf<Effect>(SkalaEffect(r.resolusi), ef))
+        val db = DeblokEffect(kuatDeblok(atur).coerceAtLeast(0.02f))
+        vDeblok = db
+        p.setVideoEffects(listOf<Effect>(db, SkalaEffect(r.resolusi, true), ef))
         p.repeatMode = Player.REPEAT_MODE_ONE
         p.volume = if (asliMute) 0f else volAsli / 100f
         p.prepare()
@@ -1145,7 +1160,7 @@ class MainActivity : Activity(), wa.Events {
         layarNyala(true)
         mulaiProses()
         // Pemutar dilepas dulu: decoder dan GPU yang dipakai berbarengan membuat proses macet.
-        player?.release(); player = null; vEfek = null
+        player?.release(); player = null; vEfek = null; vDeblok = null
         if (layar == 4 && tab == 0) tampilTab()
         val versiAwal = versi
         val mbBatas = when (batasIdx) { 0 -> 16; 1 -> 32; else -> 0 }
@@ -1173,7 +1188,9 @@ class MainActivity : Activity(), wa.Events {
             else fx.add(FrameDropEffect.createDefaultFrameDropEffect(batasFps))
         }
         // Filter area (bukan bilinear) supaya 4K ke 720p tidak menyisakan aliasing, lalu penjernih di ukuran akhir.
-        fx.add(SkalaEffect(rc.resolusi))
+        // Urutan: hapus kotak di ukuran sumber, ubah ukuran (bikubik bila diperbesar), baru dijernihkan.
+        fx.add(DeblokEffect(kuatDeblok(atur)))
+        fx.add(SkalaEffect(rc.resolusi, true))
         fx.add(efek(atur, rc.kekuatan))
         val main = EditedMediaItem.Builder(item)
             .setEffects(Effects(if (asliMute) listOf() else volume(volAsli / 100f), fx))
