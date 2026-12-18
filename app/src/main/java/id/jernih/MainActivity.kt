@@ -950,7 +950,6 @@ class MainActivity : Activity(), wa.Events {
         p.setMediaItem(MediaItem.fromUri(media!!))
         // Pratinjau memakai rantai efek yang sama dengan hasil supaya tampilannya sama.
         val db = DeblokEffect(kuatDeblok(atur))
-        val db = DeblokEffect(kuatDeblok(atur))
         vDeblok = db
         p.setVideoEffects(listOf<Effect>(db, SkalaEffect(r.resolusi, true), ef))
         p.repeatMode = Player.REPEAT_MODE_ONE

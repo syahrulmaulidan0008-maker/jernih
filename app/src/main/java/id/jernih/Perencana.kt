@@ -126,7 +126,6 @@ object Perencana {
         // Memperbesar paling banyak 2x (dengan filter bikubik tajam di SkalaEffect). Piksel tambahan tidak
         // menambah detail asli, tetapi tepi jadi lebih tajam daripada diperbesar bilinear oleh pemutar, dan
         // video sumber rendah tampil HD. Perencana hanya memilihnya bila anggaran bit masih cukup.
-        val skala = min(2f, sisiTarget.toFloat() / pendek)
         return Pair(genap(m.lebar * skala), genap(m.tinggi * skala))
     }
 
