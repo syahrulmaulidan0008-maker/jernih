@@ -815,6 +815,7 @@ class MainActivity : Activity(), wa.Events {
         val a = atur
         val k = if (vW > 0) rencana().kekuatan else 1f
         vDeblok?.kekuatan = kuatDeblok(a)
+        vDeblok?.kekuatan = kuatDeblok(a).coerceAtLeast(0.02f)
         vEfek?.let { it.tajam = a.tajam / 100f * 2.0f * k; it.noise = min(1f, a.noise / 100f + (1f - k) * 0.15f); it.kontras = a.kontras / 100f * 0.4f; it.warna = a.warna / 100f * 0.6f; it.detail = a.detail / 100f * 1.3f * k }
     }
 
@@ -948,6 +949,7 @@ class MainActivity : Activity(), wa.Events {
         val p = ExoPlayer.Builder(this).build()
         p.setMediaItem(MediaItem.fromUri(media!!))
         // Pratinjau memakai rantai efek yang sama dengan hasil supaya tampilannya sama.
+        val db = DeblokEffect(kuatDeblok(atur))
         val db = DeblokEffect(kuatDeblok(atur))
         vDeblok = db
         p.setVideoEffects(listOf<Effect>(db, SkalaEffect(r.resolusi, true), ef))

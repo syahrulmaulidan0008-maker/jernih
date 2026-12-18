@@ -123,6 +123,10 @@ object Perencana {
         val pendek = max(2, min(m.lebar, m.tinggi))
         val batasSkala = if (bolehNaik) 2f else 1f
         val skala = min(batasSkala, sisiTarget.toFloat() / pendek)
+        // Memperbesar paling banyak 2x (dengan filter bikubik tajam di SkalaEffect). Piksel tambahan tidak
+        // menambah detail asli, tetapi tepi jadi lebih tajam daripada diperbesar bilinear oleh pemutar, dan
+        // video sumber rendah tampil HD. Perencana hanya memilihnya bila anggaran bit masih cukup.
+        val skala = min(2f, sisiTarget.toFloat() / pendek)
         return Pair(genap(m.lebar * skala), genap(m.tinggi * skala))
     }
 
@@ -247,6 +251,7 @@ object Perencana {
         // Tandai hanya bila target manual tak tercapai karena pembesaran dibatasi maksimal 2x.
         if (m.modeRes != RES_OTOMATIS && min(w, h) < sisi) turun = true
         val mb = (bps + if (m.adaSuara) BPS_SUARA else 0) * m.durasiS / 8 / 1048576
+        // Skor jujur: piksel hasil pembesaran tidak dihitung sebagai resolusi asli.
         val sk = skor(bpp, min(min(w, h), pendek))
         return Rencana(w, h, fps, bps.toInt(), bpp, sk, tingkat(sk), mb, kekuatan(bpp), turun)
     }
