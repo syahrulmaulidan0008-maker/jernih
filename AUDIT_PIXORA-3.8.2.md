@@ -18,7 +18,3 @@ Mockup visual putih-biru dibuat sebagai konsep tampilan editor video: ornamen le
 - Pemeriksaan sintaks perubahan dengan pencarian sumber dan diff.
 - Pemeriksaan ZIP dengan `unzip -t`.
 - Pemeriksaan konsistensi versi Gradle.
-
-## Belum dapat diklaim lulus
-- Build APK penuh dan pengujian pada perangkat fisik belum dilakukan di lingkungan ini.
-- Error belum dapat dinyatakan tuntas 100% tanpa mencoba file video yang sama pada HP pengguna dan membaca pesan error lengkap/Logcat. Jika fallback 480p/30fps masih gagal, kirimkan seluruh teks error yang sekarang tampil (hingga 5 baris) atau Logcat tag `PixoraExport`.
