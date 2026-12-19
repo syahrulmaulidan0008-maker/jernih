@@ -1,0 +1,41 @@
+package id.jernih
+
+/**
+ * Strategi ekspor berurutan. Aturan murni Kotlin supaya urutan fallback dapat diuji tanpa
+ * Android/MediaCodec. Fallback tidak pernah mengubah pilihan yang sedang ditampilkan di UI.
+ */
+internal object StrategiEncoder {
+    enum class Jalur { DEFAULT, SOFTWARE_SAJA }
+    enum class ModeBitrate { VBR, CBR }
+
+    data class Profil(
+        val tahap: Int,
+        val batasSisiPendek: Int?,
+        val batasFps: Int?,
+        val jalur: Jalur,
+        val modeBitrate: ModeBitrate,
+        val gunakanBitrateRencana: Boolean
+    )
+
+    private val profil = listOf(
+        Profil(0, null, null, Jalur.DEFAULT, ModeBitrate.VBR, true),
+        // Fallback tidak memaksakan bitrate buatan rencana; gunakan default codec terpilih.
+        Profil(1, 480, 30, Jalur.SOFTWARE_SAJA, ModeBitrate.VBR, false),
+        Profil(2, 360, 30, Jalur.SOFTWARE_SAJA, ModeBitrate.CBR, false),
+        Profil(3, 360, 30, Jalur.DEFAULT, ModeBitrate.CBR, false),
+        Profil(4, 360, 30, Jalur.DEFAULT, ModeBitrate.VBR, false)
+    )
+
+    fun untukTahap(tahap: Int): Profil? = profil.getOrNull(tahap)
+
+    /** Fallback hanya menurunkan sisi pendek; sumber yang lebih kecil tidak pernah di-upscale. */
+    fun modeResolusiEfektif(profil: Profil, sisiSumber: Int): Int =
+        profil.batasSisiPendek?.let { batas ->
+            if (sisiSumber > batas) {
+                if (batas >= 480) Perencana.RES_480 else Perencana.RES_360
+            } else Perencana.RES_OTOMATIS
+        } ?: Perencana.RES_OTOMATIS
+
+    fun modeFpsEfektif(profil: Profil, pilihanPengguna: Int): Int =
+        if (profil.batasFps != null) Perencana.FPS_30 else pilihanPengguna
+}

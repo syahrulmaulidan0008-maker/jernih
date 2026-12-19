@@ -1,34 +1,65 @@
 #!/usr/bin/env python3
-"""Regresi statis: fallback ekspor tidak boleh mengulang shader GPU kustom."""
+"""Regresi statis untuk jalur encoder dan fallback Pixora 3.8.2."""
 from pathlib import Path
 
 root = Path(__file__).resolve().parents[2]
-main = (root / "app/src/main/java/id/jernih/MainActivity.kt").read_text(encoding="utf-8")
+main_path = root / "app/src/main/java/id/jernih/MainActivity.kt"
+main = main_path.read_text(encoding="utf-8")
+strategy = (root / "app/src/main/java/id/jernih/StrategiEncoder.kt").read_text(encoding="utf-8")
+clip = (root / "app/src/main/java/id/jernih/RentangKlip.kt").read_text(encoding="utf-8")
 
+# Diagnostik encoder dan penyebab bertingkat harus tersedia dan bisa disalin pengguna.
+assert "private fun diagnostikEncoderH264()" in main
+assert "EncoderUtil.getSupportedEncoders(mime)" in main
+assert "EncoderUtil.getSupportedColorFormats(codec, mime)" in main
+assert "MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface" in main
 assert "private fun rincianGalatEkspor(e: Throwable)" in main
-assert "android.util.Log.e(\"PixoraExport\", \"Ekspor video gagal\", e)" in main
+assert "Daftar encoder H.264 perangkat" in main
+assert "Salin detail" in main
+assert "detailEksporTerakhir" in main
+assert "Ketuk pesan ini untuk detail teknis." in main
+assert "info.ellipsize = TextUtils.TruncateAt.END" in main
+
+# Fallback software wajib terpisah dari hardware serta punya VBR/CBR dan tahap hardware.
+assert "private fun selectorKompatibel(" in main
+assert "bitrateDiminta: Int? = null" in main
+assert "EncoderUtil.isBitrateModeSupported(codec, mimeType, modeBitrate)" in main
+assert "EncoderUtil.getSupportedBitrateRange(codec, mimeType).contains(bitrateDiminta)" in main
+assert "MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface" in main
+assert "val selector = selectorKompatibel(" in main
+assert "hanyaSoftware = strategi.jalur == StrategiEncoder.Jalur.SOFTWARE_SAJA" in main
+assert "setEncoderPerformanceParameters(VideoEncoderSettings.RATE_UNSET, VideoEncoderSettings.RATE_UNSET)" in main
+assert "ModeBitrate.CBR" in strategy and "ModeBitrate.VBR" in strategy
+assert "Profil(1, 480, 30, Jalur.SOFTWARE_SAJA" in strategy
+assert "Profil(2, 360, 30, Jalur.SOFTWARE_SAJA" in strategy
+assert "Profil(3, 360, 30, Jalur.DEFAULT" in strategy
+assert "Profil(4, 360, 30, Jalur.DEFAULT" in strategy
+assert "StrategiEncoder.untukTahap(tahapBerikut)" in main
+assert "tahapCadangan < 4" in main
+
+# Fallback tidak mengulang shader GPU kustom dan tidak mengubah pilihan global pengguna.
 assert "if (!cadangan)" in main
 assert "fx.add(DeblokEffect(kuatDeblok(atur)))" in main
 assert "fx.add(SkalaEffect(rc.resolusi, true))" in main
 assert "fx.add(efek(atur, rc.kekuatan))" in main
 assert "Presentation.createForWidthAndHeight(" in main
-assert "Presentation.LAYOUT_STRETCH_TO_FIT" in main
-assert "exportVideo(startUs, lenMs, pratinjau, ulang, true, paksaEncode = true)" in main
-assert "Perencana.RES_360" in main
-assert "val t = try {" in main
-assert "Gagal menyiapkan komposisi video" in main
-assert "Ekspor gagal pada profil kompatibilitas 360p" in main
-
-# Pastikan fallback tidak pernah menambahkan shader kustom dalam blok cadangan.
-block = main.split("} else {\n            // Jalur kompatibilitas hanya menggunakan efek bawaan Media3", 1)
-assert len(block) == 2, "blok fallback tidak ditemukan"
-fallback = block[1].split("\n        }\n        val main =", 1)[0]
+assert "modeResEfektif = if (cadangan)" in main
+assert "resIdx = Perencana.RES_480" not in main
+assert "resIdx = Perencana.RES_360" not in main
+assert "fpsIdx = Perencana.FPS_30" not in main
+fallback = main.split("} else {\n            // Jalur kompatibilitas hanya menggunakan efek bawaan Media3", 1)[1].split("\n        }\n        val main =", 1)[0]
 for forbidden in ("DeblokEffect(", "SkalaEffect(", "efek(atur"):
     assert forbidden not in fallback, f"fallback masih memuat efek kustom: {forbidden}"
 
-print("PASS: fallback tidak mengulang shader kustom; diagnosis penyebab ekspor diaktifkan")
+# Rentang preview harus dipotong ke durasi dan tidak membuat segmen 1ms di akhir video.
+assert "RentangKlip.hitung(startUs, lenMs, durUs)" in main
+assert "fun hitung(mulaiUs: Long, panjangMs: Long, durasiUs: Long)" in clip
+
+# Perubahan bitrate setelah hasil terlalu besar harus memaksa encode, bukan pass-through lagi.
+assert "exportVideo(startUs, lenMs, false, ulang + 1, tahapCadangan, paksaEncode = true)" in main
 
 ui = (root / "app/src/main/java/id/jernih/Kanvas.kt").read_text(encoding="utf-8")
 assert "#F4F8FF" in ui and "#14264F" in ui and "#246BFD" in ui
 assert "Color.argb(238, 255, 255, 255)" in ui
-print("PASS: palet UI putih-biru dan kartu terang diterapkan di Canvas")
+
+print("PASS: encoder strategy, codec diagnostics, clip bounds, UI palette, and fallback shader regression")

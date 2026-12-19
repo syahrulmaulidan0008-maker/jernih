@@ -30,6 +30,10 @@ jobs:
           gomobile bind -target=android/arm64,android/arm -androidapi 24 -o ../app/libs/wa.aar .
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: "8.11.1" }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - name: Tes regresi sumber dan fallback
+        run: python tools/uji/UjiFallbackFrame.py
       - name: Siapkan penandatanganan
         id: signing
         env:
@@ -45,16 +49,20 @@ jobs:
             echo "signed=false" >> "$GITHUB_OUTPUT"
             echo "Keystore rilis belum disetel; membuat APK debug yang dapat dipasang untuk pengujian."
           fi
+      - name: Jalankan tes unit Kotlin
+        run: |
+          set -o pipefail
+          gradle :app:testDebugUnitTest --stacktrace 2>&1 | tee "$RUNNER_TEMP/gradle.log"
       - name: Rakit APK rilis
         if: steps.signing.outputs.signed == 'true'
         run: |
           set -o pipefail
-          gradle assembleRelease 2>&1 | tee "$RUNNER_TEMP/gradle.log"
+          gradle assembleRelease --stacktrace 2>&1 | tee -a "$RUNNER_TEMP/gradle.log"
       - name: Rakit APK debug
         if: steps.signing.outputs.signed != 'true'
         run: |
           set -o pipefail
-          gradle assembleDebug 2>&1 | tee "$RUNNER_TEMP/gradle.log"
+          gradle assembleDebug --stacktrace 2>&1 | tee -a "$RUNNER_TEMP/gradle.log"
       - name: Kumpulkan APK
         run: |
           mkdir -p hasil
@@ -77,6 +85,13 @@ jobs:
             $BT/apksigner verify --verbose --print-certs "$f" | head -8
             $BT/aapt2 dump badging "$f" | grep -E "^package|sdkVersion|native-code|launchable"
           done
+      - name: Simpan APK sebagai artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Pixora-3.8.2-apk-${{ github.run_number }}
+          path: hasil/*.apk
+          if-no-files-found: error
+          retention-days: 30
       - name: Unggah APK ke Release
         run: |
           if [ "${{ steps.signing.outputs.signed }}" = "true" ]; then
@@ -89,7 +104,7 @@ jobs:
       - name: Laporkan galat
         if: failure()
         run: |
-          grep -E "^e: |error:|What went wrong|Execution failed|Unresolved|FAILED" "$RUNNER_TEMP/gradle.log" | cut -c1-300 | head -60 > /tmp/galat.txt || true
+          grep -E "^e: |error:|What went wrong|Execution failed|Unresolved|FAILED|Caused by:|Could not resolve|Could not find" "$RUNNER_TEMP/gradle.log" | cut -c1-300 | head -80 > /tmp/galat.txt || true
           [ -s /tmp/galat.txt ] || echo "Build gagal; periksa log job GitHub Actions." > /tmp/galat.txt
           gh release create galat-${{ github.run_number }} -t "galat ${{ github.run_number }}" -F /tmp/galat.txt --prerelease || true
         env:

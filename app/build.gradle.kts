@@ -50,4 +50,5 @@ dependencies {
     implementation("androidx.media3:media3-common:1.5.1")
     implementation("com.google.zxing:core:3.5.3")
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.19.2")
+    testImplementation("junit:junit:4.13.2")
 }

@@ -67,12 +67,15 @@ import androidx.media3.transformer.Composition
 import androidx.media3.transformer.DefaultEncoderFactory
 import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.EditedMediaItemSequence
+import androidx.media3.transformer.EncoderSelector
+import androidx.media3.transformer.EncoderUtil
 import androidx.media3.transformer.Effects
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
 import androidx.media3.transformer.VideoEncoderSettings
+import com.google.common.collect.ImmutableList
 import java.io.ByteArrayOutputStream
 import java.io.File
 import kotlin.concurrent.thread
@@ -87,6 +90,7 @@ class MainActivity : Activity(), wa.Events {
     private lateinit var isi: FrameLayout
     private lateinit var root: LinearLayout
     private lateinit var info: TextView
+    private var detailEksporTerakhir: String? = null
     private lateinit var panelBox: FrameLayout
     private lateinit var previewBox: FrameLayout
     private val anims = ArrayList<Animator>()
@@ -841,14 +845,15 @@ class MainActivity : Activity(), wa.Events {
     }
     private var menungguSegar = false
 
-    private fun masukan() = Perencana.Masukan(
+    private fun masukan(modeRes: Int = resIdx, modeFps: Int = fpsIdx) = Perencana.Masukan(
         vW, vH, fpsAsli, min(60.0, max(1.0, durUs / 1e6)),
         when (batasIdx) { 0 -> 16; 1 -> 32; else -> 0 },
-        resIdx, fpsIdx, !asliMute, faktorBr
+        modeRes, modeFps, !asliMute, faktorBr
     )
 
     /** Satu-satunya sumber kebenaran untuk resolusi, fps, bitrate, pratinjau, dan ekspor. */
-    private fun rencana(): Perencana.Rencana = Perencana.rencanakan(masukan())
+    private fun rencana(modeRes: Int = resIdx, modeFps: Int = fpsIdx): Perencana.Rencana =
+        Perencana.rencanakan(masukan(modeRes, modeFps))
 
     /** Memperbarui lencana, alat ukur kualitas, dan kekuatan efek setiap kali pengaturan berubah. */
     private fun segarkanKualitas() {
@@ -938,20 +943,136 @@ class MainActivity : Activity(), wa.Events {
         )
     }
 
-    /** Rincian error ekspor, termasuk penyebab terdalam yang biasanya disembunyikan pesan Media3. */
+    /**
+     * Diagnostik encoder H.264 pada perangkat. Informasi ini sangat penting bila MediaCodec
+     * menolak configure(): nama codec, klasifikasi hardware/software, format warna dan mode bitrate.
+     */
+    private fun diagnostikEncoderH264(): String = try {
+        val mime = MimeTypes.VIDEO_H264
+        val codecs = EncoderUtil.getSupportedEncoders(mime)
+        if (codecs.isEmpty()) {
+            "Tidak ada encoder H.264 yang terdaftar oleh Android."
+        } else codecs.joinToString("\n") { codec ->
+            val hw = try { EncoderUtil.isHardwareAccelerated(codec, mime) } catch (_: Throwable) { true }
+            val warna = try { EncoderUtil.getSupportedColorFormats(codec, mime).joinToString() } catch (_: Throwable) { "tidak tersedia" }
+            val bitrate = try { EncoderUtil.getSupportedBitrateRange(codec, mime).toString() } catch (_: Throwable) { "tidak tersedia" }
+            val vbr = try { EncoderUtil.isBitrateModeSupported(codec, mime, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR) } catch (_: Throwable) { false }
+            val cbr = try { EncoderUtil.isBitrateModeSupported(codec, mime, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR) } catch (_: Throwable) { false }
+            "${codec.name} | ${if (hw) "hardware" else "software"} | warna=[$warna] | bitrate=$bitrate | VBR=$vbr | CBR=$cbr"
+        }
+    } catch (e: Throwable) {
+        "Gagal membaca daftar encoder: ${e.javaClass.simpleName}: ${e.message ?: "tanpa pesan"}"
+    }
+
+    /** Rincian error mencakup rantai sebab dan inventaris codec agar tidak menebak-nebak lagi. */
     private fun rincianGalatEkspor(e: Throwable): String {
         android.util.Log.e("PixoraExport", "Ekspor video gagal", e)
         val bagian = LinkedHashSet<String>()
         var saat: Throwable? = e
         var kedalaman = 0
-        while (saat != null && kedalaman < 7) {
+        while (saat != null && kedalaman < 12) {
             val pesan = (saat.message ?: saat.javaClass.simpleName)
                 .replace('\n', ' ').replace('\r', ' ').trim()
-            if (pesan.isNotEmpty()) bagian.add("${saat.javaClass.simpleName}: $pesan")
+            if (pesan.isNotEmpty()) bagian.add("${saat.javaClass.name}: $pesan")
             saat = saat.cause
             kedalaman++
         }
-        return bagian.joinToString(" <- ").ifBlank { e.javaClass.simpleName }.take(420)
+        val hasil = bagian.joinToString("\n\nPenyebab berikutnya: ")
+        val lengkap = "$hasil\n\nDaftar encoder H.264 perangkat:\n${diagnostikEncoderH264()}"
+        android.util.Log.e("PixoraExport", lengkap)
+        return lengkap.ifBlank { e.javaClass.name }.take(6000)
+    }
+
+    /** Tampilkan detail teknis dalam area gulir; jangan memaksanya ke label status yang pendek. */
+    private fun tampilkanDetailGalatEkspor(detail: String) {
+        detailEksporTerakhir = detail.ifBlank { "Tidak ada detail tambahan dari sistem Android." }
+        runOnUiThread {
+            if (::info.isInitialized) {
+                val pesan = info.text?.toString().orEmpty().substringBefore("\nKetuk pesan ini untuk detail teknis.")
+                info.text = "$pesan\nKetuk pesan ini untuk detail teknis."
+                info.maxLines = if (layar == 4) 4 else 3
+                info.ellipsize = TextUtils.TruncateAt.END
+                info.setOnClickListener { detailEksporTerakhir?.let { tampilkanDetailGalatEkspor(it) } }
+                info.isClickable = true
+                info.isFocusable = true
+            }
+            val teks = detailEksporTerakhir ?: "Tidak ada detail tambahan dari sistem Android."
+            val isi = TextView(this).apply {
+                text = teks
+                textSize = 12f
+                setTextColor(gelap)
+                setPadding(d(16), d(12), d(16), d(12))
+                setTextIsSelectable(true)
+            }
+            val gulir = ScrollView(this).apply {
+                addView(isi, FrameLayout.LayoutParams(-1, -2))
+                isFillViewport = true
+            }
+            AlertDialog.Builder(this)
+                .setTitle("Detail kegagalan ekspor")
+                .setView(gulir)
+                .setPositiveButton("Tutup", null)
+                .setNeutralButton("Salin detail") { _, _ ->
+                    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    clipboard.setPrimaryClip(ClipData.newPlainText("Pixora export error", teks))
+                    Toast.makeText(this, "Detail error disalin", Toast.LENGTH_SHORT).show()
+                }
+                .show()
+        }
+    }
+
+    /**
+     * Pilih hanya encoder yang benar-benar mendukung input Surface dan mode bitrate yang diminta.
+     * Mode bitrate yang tidak didukung dapat membuat MediaCodec gagal saat dibuat, dan Media3
+     * tidak otomatis mengganti mode tersebut. Untuk mode DEFAULT, utamakan HW yang kompatibel;
+     * bila tidak ada, gunakan SW yang kompatibel.
+     */
+    private fun selectorKompatibel(
+        modeBitrate: Int,
+        hanyaSoftware: Boolean,
+        bitrateDiminta: Int? = null
+    ): EncoderSelector = EncoderSelector { mimeType ->
+        val kandidat = try {
+            EncoderUtil.getSupportedEncoders(mimeType).mapNotNull { codec ->
+                val hardware = try { EncoderUtil.isHardwareAccelerated(codec, mimeType) } catch (_: Throwable) { true }
+                val dukungSurface = try {
+                    EncoderUtil.getSupportedColorFormats(codec, mimeType)
+                        .contains(MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
+                } catch (_: Throwable) { false }
+                val dukungMode = try {
+                    EncoderUtil.isBitrateModeSupported(codec, mimeType, modeBitrate)
+                } catch (_: Throwable) { false }
+                val dukungBitrate = bitrateDiminta == null || try {
+                    EncoderUtil.getSupportedBitrateRange(codec, mimeType).contains(bitrateDiminta)
+                } catch (_: Throwable) { false }
+                if (dukungSurface && dukungMode && dukungBitrate && (!hanyaSoftware || !hardware)) codec to hardware else null
+            }
+        } catch (e: Throwable) {
+            android.util.Log.e("PixoraExport", "Tidak dapat membaca daftar encoder $mimeType", e)
+            emptyList()
+        }
+        val software = kandidat.filter { !it.second }.map { it.first }
+        val hardware = kandidat.filter { it.second }.map { it.first }
+        val pilihan = if (hanyaSoftware) software else if (hardware.isNotEmpty()) hardware else software
+        android.util.Log.i(
+            "PixoraExport",
+            "Encoder $mimeType mode=$modeBitrate bitrate=$bitrateDiminta hanyaSoftware=$hanyaSoftware: " +
+                if (pilihan.isEmpty()) "tidak ada kandidat yang cocok" else pilihan.joinToString { it.name }
+        )
+        ImmutableList.copyOf(pilihan)
+    }
+
+    /**
+     * Kirim parameter performa sebagai RATE_UNSET agar Media3 tidak menyisipkan operating-rate
+     * dan priority otomatis. Bitrate eksplisit hanya dipakai pada profil utama; profil cadangan
+     * membiarkan encoder memakai default bitrate yang sesuai dengan codec terpilih.
+     */
+    private fun pengaturanEncoderAman(bitrate: Int? = null, modeBitrate: Int): VideoEncoderSettings {
+        val builder = VideoEncoderSettings.Builder()
+            .setBitrateMode(modeBitrate)
+            .setEncoderPerformanceParameters(VideoEncoderSettings.RATE_UNSET, VideoEncoderSettings.RATE_UNSET)
+        if (bitrate != null && bitrate > 0) builder.setBitrate(bitrate)
+        return builder.build()
     }
 
     private fun ramah(e: Throwable): String {
@@ -1283,7 +1404,25 @@ class MainActivity : Activity(), wa.Events {
         return listOf<AudioProcessor>(p)
     }
 
-    private fun exportVideo(startUs: Long, lenMs: Long, pratinjau: Boolean, ulang: Int = 0, cadangan: Boolean = false, paksaEncode: Boolean = false) {
+    private fun exportVideo(
+        startUs: Long,
+        lenMs: Long,
+        pratinjau: Boolean,
+        ulang: Int = 0,
+        tahapCadangan: Int = 0,
+        paksaEncode: Boolean = false,
+        riwayatEncoder: List<String> = emptyList()
+    ) {
+        if (tahapCadangan == 0 && ulang == 0 && !paksaEncode) {
+            detailEksporTerakhir = null
+            if (::info.isInitialized) { info.setOnClickListener(null); info.isClickable = false; info.isFocusable = false }
+        }
+        val strategi = StrategiEncoder.untukTahap(tahapCadangan)
+        if (strategi == null) {
+            note("Strategi encoder tidak dikenal. Batalkan ekspor dan coba lagi.")
+            return
+        }
+        val cadangan = tahapCadangan > 0
         if (sibuk) return
         val u = media ?: return
         sibuk = true
@@ -1296,11 +1435,23 @@ class MainActivity : Activity(), wa.Events {
         val mbBatas = when (batasIdx) { 0 -> 16; 1 -> 32; else -> 0 }
         // Pratinjau 3 detik memakai rencana video penuh: bila memakai anggaran 3 detik, bitrate-nya
         // jauh lebih tinggi dari hasil akhir dan pratinjau akan tampak lebih bagus daripada kenyataan.
-        val rc = rencana()
+        // Profil fallback dihitung lokal; pilihan pengguna pada UI tidak pernah ditimpa.
+        val modeResEfektif = if (cadangan) {
+            StrategiEncoder.modeResolusiEfektif(strategi, min(vW, vH))
+        } else resIdx
+        val modeFpsEfektif = StrategiEncoder.modeFpsEfektif(strategi, fpsIdx)
+        val rc = rencana(modeResEfektif, modeFpsEfektif)
         val br = rc.bitrate
         aurora?.jeda(true)
+        // Saat preview digeser tepat ke ujung video, helper mengambil segmen terakhir yang utuh.
+        val rentangKlip = RentangKlip.hitung(startUs, lenMs, durUs)
+        if (rentangKlip == null) {
+            sibuk = false; layarNyala(false); hentiProses()
+            note("Rentang video tidak valid. Geser posisi pratinjau sedikit ke kiri lalu coba lagi.")
+            return
+        }
         val klip = MediaItem.ClippingConfiguration.Builder()
-            .setStartPositionMs(startUs / 1000).setEndPositionMs(startUs / 1000 + lenMs).build()
+            .setStartPositionMs(rentangKlip.mulaiMs).setEndPositionMs(rentangKlip.akhirMs).build()
         val item = MediaItem.Builder().setUri(u).setClippingConfiguration(klip).build()
         // Jangan paksa 30 fps. Transformer mempertahankan cadence sumber bila
         // decoder/encoder perangkat mendukungnya; video 30 fps tidak diubah
@@ -1310,7 +1461,7 @@ class MainActivity : Activity(), wa.Events {
         val batasFps = rc.fps
         val fx = ArrayList<Effect>()
         if (!cadangan) {
-            if (fpsIdx != Perencana.FPS_ASLI && (fpsAsli <= 0f || fpsAsli > batasFps + 1f)) {
+            if (modeFpsEfektif != Perencana.FPS_ASLI && (fpsAsli <= 0f || fpsAsli > batasFps + 1f)) {
                 // Kelipatan bulat (120 ke 60, 60 ke 30): ambil tiap frame ke-n supaya ritme gerak rata
                 // dan tidak patah-patah. Rasio tidak bulat (mis. 90 ke 60) memakai penurun frame bawaan.
                 val rasio = if (fpsAsli > 0f) fpsAsli / batasFps else 0f
@@ -1325,7 +1476,7 @@ class MainActivity : Activity(), wa.Events {
         } else {
             // Jalur kompatibilitas hanya menggunakan efek bawaan Media3, bukan shader kustom Pixora.
             // Presentation mempertahankan rasio aspek dan membulatkan sisi yang dihitung ke genap.
-            if (fpsIdx != Perencana.FPS_ASLI && (fpsAsli <= 0f || fpsAsli > batasFps + 1f)) {
+            if (modeFpsEfektif != Perencana.FPS_ASLI && (fpsAsli <= 0f || fpsAsli > batasFps + 1f)) {
                 fx.add(FrameDropEffect.createDefaultFrameDropEffect(batasFps))
             }
             if (vW > 0 && vH > 0 && min(vW, vH) > rc.resolusi) {
@@ -1340,23 +1491,34 @@ class MainActivity : Activity(), wa.Events {
         val main = EditedMediaItem.Builder(item)
             .setEffects(Effects(if (asliMute) listOf() else volume(volAsli / 100f), fx))
             .setRemoveAudio(asliMute).build()
-        val f = File(cacheDir, if (pratinjau) "pv.mp4" else "hd.mp4")
-        f.delete()
-        // Biarkan MediaCodec memilih level H.264 yang cocok dengan resolusi
-        // dan frame rate sumber; level 4.1 tetap dapat membatasi 60/120 fps.
-        // Keyframe tiap 2 detik, bukan 1 detik bawaan Media3: keyframe mahal dan pada bitrate rendah
-        // memakan bit yang seharusnya dipakai untuk detail.
+        // Setiap percobaan memakai file sementara unik. Jangan memakai ulang hd.mp4 yang mungkin
+        // masih menjadi hasil sebelumnya atau masih dibuka muxer setelah percobaan gagal.
+        val jenisKeluaran = if (pratinjau) "preview" else "export"
+        val f = File(cacheDir, "pixora_${jenisKeluaran}_${System.nanoTime()}_${tahapCadangan}_${ulang}.mp4")
+        // Biarkan MediaCodec memilih level H.264 yang cocok dengan resolusi dan frame rate sumber.
+        // Media3 memakai interval keyframe default yang paling kompatibel dengan perangkat.
         // Encoder normal memakai bitrate terencana. Jalur kompatibilitas sengaja TIDAK
         // memaksakan bitrate/VBR custom: beberapa encoder vendor menolak format tersebut.
-        val enc = if (!cadangan) {
-            val vs = VideoEncoderSettings.Builder().setBitrate(br)
-                .setBitrateMode(MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR)
-                .setiFrameIntervalSeconds(2f).build()
-            DefaultEncoderFactory.Builder(this).setRequestedVideoEncoderSettings(vs)
-                .setEnableFallback(true).build()
-        } else {
-            DefaultEncoderFactory.Builder(this).setEnableFallback(true).build()
+        // Stage 0: bitrate VBR terencana. Fallback bergantian SW-VBR, SW-CBR, HW-CBR, HW-VBR.
+        // Operating-rate/priority tetap dinonaktifkan karena vendor codec dapat menolak parameter ini.
+        val modeBitrate = when (strategi.modeBitrate) {
+            StrategiEncoder.ModeBitrate.VBR -> MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR
+            StrategiEncoder.ModeBitrate.CBR -> MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR
         }
+        val selector = selectorKompatibel(
+            modeBitrate = modeBitrate,
+            hanyaSoftware = strategi.jalur == StrategiEncoder.Jalur.SOFTWARE_SAJA,
+            bitrateDiminta = if (strategi.gunakanBitrateRencana) br else null
+        )
+        val pengaturanEncoder = pengaturanEncoderAman(
+            if (strategi.gunakanBitrateRencana) br else null,
+            modeBitrate
+        )
+        val enc = DefaultEncoderFactory.Builder(this)
+            .setVideoEncoderSelector(selector)
+            .setRequestedVideoEncoderSettings(pengaturanEncoder)
+            .setEnableFallback(true)
+            .build()
         val ph = ProgressHolder()
         var jalan = true
         fun beres() {
@@ -1365,6 +1527,36 @@ class MainActivity : Activity(), wa.Events {
             hentiProses()
             if (!terlihat) kabari("Proses video selesai. Ketuk untuk membuka.", 0, false)
             if (layar == 4) { siapkanPemutar(); tampilTab(); if (!terlihat) player?.pause() }
+        }
+        fun cobaProfilBerikutnya(detail: String) {
+            val tahapBerikut = tahapCadangan + 1
+            // Simpan ringkasan tahap sebelumnya agar dialog akhir menjelaskan seluruh percobaan,
+            // bukan hanya kegagalan encoder yang terakhir.
+            val riwayatBaru = (riwayatEncoder + "Tahap $tahapCadangan gagal: ${detail.take(1400)}").takeLast(5)
+            val profil = StrategiEncoder.untukTahap(tahapBerikut)
+            if (profil == null) {
+                kirimSetelah = false
+                beres()
+                note("Ekspor gagal setelah semua strategi encoder dicoba. Buka detail teknis untuk diagnosis.")
+                tampilkanDetailGalatEkspor((riwayatBaru + detail).joinToString("\n\n---\n\n").take(10000))
+                return
+            }
+            val resolusiTeks = profil.batasSisiPendek?.let { "${it}p" } ?: "resolusi otomatis"
+            val modeTeks = when (profil.jalur) {
+                StrategiEncoder.Jalur.SOFTWARE_SAJA -> "encoder software"
+                StrategiEncoder.Jalur.DEFAULT -> "encoder standar perangkat"
+            }
+            val bitrateTeks = when (profil.modeBitrate) {
+                StrategiEncoder.ModeBitrate.VBR -> "VBR"
+                StrategiEncoder.ModeBitrate.CBR -> "CBR"
+            }
+            val fpsTeks = profil.batasFps?.let { "maks. ${it} fps" } ?: "FPS sumber"
+            note("Mencoba kompatibilitas $resolusiTeks / $fpsTeks, $modeTeks ($bitrateTeks). Pilihan asli tidak diubah.")
+            faktorBr = 1.0
+            exportVideo(
+                startUs, lenMs, pratinjau, ulang, tahapBerikut,
+                paksaEncode = true, riwayatEncoder = riwayatBaru
+            )
         }
         // Bila sumber sudah MP4/H.264 yang cukup bersih dan semua pengaturan masih netral,
         // salin byte aslinya. Ini menghindari generasi kompresi baru yang tidak diperlukan.
@@ -1391,7 +1583,7 @@ class MainActivity : Activity(), wa.Events {
                         f.delete()
                         beres()
                         note("Sumber tidak dapat dipertahankan langsung; Pixora mencoba ekspor kompatibel...")
-                        exportVideo(startUs, lenMs, false, ulang, cadangan, paksaEncode = true)
+                        exportVideo(startUs, lenMs, false, ulang, tahapCadangan, paksaEncode = true)
                     } else {
                         val rp = hasil!!
                         val lanjutKirim = kirimSetelah
@@ -1422,8 +1614,9 @@ class MainActivity : Activity(), wa.Events {
                         val koreksiUkuran = (targetByte / f.length().toDouble() * 0.99).coerceIn(0.25, 0.99)
                         faktorBr *= koreksiUkuran
                         note("Menyesuaikan ukuran file tanpa menurunkan kualitas lebih dari yang diperlukan...")
+                        runCatching { f.delete() }
                         sibuk = false
-                        exportVideo(startUs, lenMs, false, ulang + 1, cadangan)
+                        exportVideo(startUs, lenMs, false, ulang + 1, tahapCadangan, paksaEncode = true)
                         return
                     }
                     if (pratinjau) {
@@ -1436,71 +1629,84 @@ class MainActivity : Activity(), wa.Events {
                     }
                     note("Memeriksa hasil video...")
                     thread {
-                        Faststart.perbaiki(f)
-                        val rp = Periksa.video(f, mbBatas)
+                        var hasilPeriksa: Periksa.Hasil? = null
+                        var galatPemeriksaan: Throwable? = null
+                        try {
+                            Faststart.perbaiki(f)
+                            hasilPeriksa = Periksa.video(f, mbBatas)
+                        } catch (e: Throwable) {
+                            galatPemeriksaan = e
+                            android.util.Log.e("PixoraExport", "Pemeriksaan pasca-ekspor gagal", e)
+                        }
                         runOnUiThread {
-                            if (media != u) return@runOnUiThread
+                            if (media != u) { f.delete(); beres(); return@runOnUiThread }
                             val lanjutKirim = kirimSetelah
                             kirimSetelah = false
                             beres()
-                            if (versi != versiAwal) note("Pengaturan berubah saat memproses. Tekan Jernihkan video lagi.")
-                            else if (!rp.ok) note("Pemeriksaan gagal: ${rp.kritis.joinToString("; ")}. Jernihkan ulang dengan pengaturan lain.")
-                            else {
-                                out = f; cmpFile = f; cmpOffsetUs = 0; cmpDurUs = min(60_000_000L, durUs)
-                                cmpBar?.apply { isEnabled = true; progress = 0 }
-                                bandingkan(0)
-                                note("Video siap: ${rp.ringkas}." + if (rp.peringatan.isNotEmpty()) " Catatan: ${rp.peringatan.joinToString("; ")}." else " Semua pemeriksaan lolos.")
-                                if (lanjutKirim) kirimDialog()
+                            val rp = hasilPeriksa
+                            when {
+                                galatPemeriksaan != null -> {
+                                    runCatching { f.delete() }
+                                    out = null; cmpFile = null
+                                    note("Video berhasil diekspor, tetapi pemeriksaan hasil gagal. Detail teknis dapat dilihat di log aplikasi.")
+                                    tampilkanDetailGalatEkspor(rincianGalatEkspor(galatPemeriksaan!!))
+                                }
+                                versi != versiAwal -> {
+                                    runCatching { f.delete() }
+                                    note("Pengaturan berubah saat memproses. Tekan Jernihkan video lagi.")
+                                }
+                                rp == null -> {
+                                    runCatching { f.delete() }
+                                    note("Pemeriksaan hasil tidak mengembalikan data. Coba ekspor sekali lagi.")
+                                }
+                                !rp.ok -> {
+                                    runCatching { f.delete() }
+                                    note("Pemeriksaan gagal: ${rp.kritis.joinToString("; ")}. Jernihkan ulang dengan pengaturan lain.")
+                                }
+                                else -> {
+                                    detailEksporTerakhir = null
+                                    info.setOnClickListener(null); info.isClickable = false; info.isFocusable = false
+                                    out = f; cmpFile = f; cmpOffsetUs = 0; cmpDurUs = min(60_000_000L, durUs)
+                                    cmpBar?.apply { isEnabled = true; progress = 0 }
+                                    bandingkan(0)
+                                    note("Video siap: ${rp.ringkas}." + if (rp.peringatan.isNotEmpty()) " Catatan: ${rp.peringatan.joinToString("; ")}." else " Semua pemeriksaan lolos.")
+                                    if (lanjutKirim) kirimDialog()
+                                }
                             }
                         }
                     }
                 }
                 override fun onError(c: Composition, r: ExportResult, e: ExportException) {
                     jalan = false; trafo = null; sibuk = false
+                    runCatching { f.delete() }
                     val detailGalat = rincianGalatEkspor(e)
-                    if (!cadangan) {
-                        note("Pemrosesan frame/GPU tidak cocok di perangkat ini. Pixora mencoba ekspor kompatibilitas tanpa filter GPU. Detail: ${detailGalat.take(170)}")
-                        // Turunkan beban codec secara nyata: 480p/30fps dan encoder default.
-                        // Fallback sebelumnya tetap meminta 720p/60fps + bitrate custom, sehingga
-                        // CodecInfo.configure dapat gagal lagi pada encoder vendor yang terbatas.
-                        resIdx = Perencana.RES_480
-                        fpsIdx = 2 // 30 fps
-                        faktorBr = 1.0
-                        tampilTab()
-                        // Paksa encode dan matikan seluruh efek video pada percobaan cadangan.
-                        // Fallback lama hanya menurunkan resolusi tetapi mengulang shader yang sama.
-                        exportVideo(startUs, lenMs, pratinjau, ulang, true, paksaEncode = true)
-                    } else if (resIdx != Perencana.RES_360) {
-                        // Tingkat kompatibilitas kedua: turunkan dimensi keluaran sekali lagi.
-                        // Jangan mengulang shader Pixora; jalur ini tetap memakai efek bawaan Media3.
-                        resIdx = Perencana.RES_360
-                        fpsIdx = 2
-                        faktorBr = 1.0
-                        note("Encoder perangkat masih menolak format 480p. Mencoba profil paling kompatibel 360p/30fps. Detail: ${detailGalat.take(180)}")
-                        tampilTab()
-                        exportVideo(startUs, lenMs, pratinjau, ulang, true, paksaEncode = true)
+                    android.util.Log.e("PixoraExport", "Tahap encoder $tahapCadangan gagal", e)
+                    if (tahapCadangan < 4) {
+                        aurora?.jeda(false)
+                        cobaProfilBerikutnya(detailGalat)
                     } else {
                         kirimSetelah = false
                         beres()
-                        note("Ekspor gagal pada profil kompatibilitas 360p. Detail teknis: $detailGalat")
+                        note("Ekspor gagal setelah mencoba encoder software dan hardware. Detail disimpan untuk diagnosis.")
+                        tampilkanDetailGalatEkspor(
+                            (riwayatEncoder + "Tahap $tahapCadangan gagal: $detailGalat")
+                                .joinToString("\n\n---\n\n").take(10000)
+                        )
                     }
                 }
             }).build()
         } catch (e: Throwable) {
             val detailGalat = rincianGalatEkspor(e)
+            runCatching { f.delete() }
             sibuk = false; layarNyala(false); aurora?.jeda(false); hentiProses()
-            if (!cadangan) {
-                resIdx = Perencana.RES_480; fpsIdx = 2; faktorBr = 1.0
-                note("Konfigurasi encoder awal tidak didukung. Mencoba profil kompatibilitas. Detail: ${detailGalat.take(180)}")
-                tampilTab()
-                exportVideo(startUs, lenMs, pratinjau, ulang, true, paksaEncode = true)
-            } else if (resIdx != Perencana.RES_360) {
-                resIdx = Perencana.RES_360; fpsIdx = 2; faktorBr = 1.0
-                note("Konfigurasi encoder 480p ditolak. Mencoba 360p/30fps. Detail: ${detailGalat.take(180)}")
-                tampilTab()
-                exportVideo(startUs, lenMs, pratinjau, ulang, true, paksaEncode = true)
-            } else {
-                note("Encoder perangkat tidak dapat dikonfigurasi bahkan pada 360p. Detail: $detailGalat")
+            if (tahapCadangan < 4) cobaProfilBerikutnya(detailGalat)
+            else {
+                beres()
+                note("Pixora gagal menyiapkan encoder setelah semua profil kompatibilitas dicoba.")
+                tampilkanDetailGalatEkspor(
+                    (riwayatEncoder + "Tahap $tahapCadangan gagal menyiapkan encoder: $detailGalat")
+                        .joinToString("\n\n---\n\n").take(10000)
+                )
             }
             return
         }
@@ -1511,11 +1717,22 @@ class MainActivity : Activity(), wa.Events {
                 .build()
         } catch (e: Throwable) {
             val detailGalat = rincianGalatEkspor(e)
-            trafo = null; sibuk = false; layarNyala(false); aurora?.jeda(false); hentiProses()
-            note("Gagal menyiapkan komposisi video: $detailGalat")
+            runCatching { f.delete() }
+            trafo = null; sibuk = false
+            beres()
+            note("Gagal menyiapkan komposisi video. Buka detail teknis untuk diagnosis.")
+            tampilkanDetailGalatEkspor(
+                (riwayatEncoder + "Tahap $tahapCadangan gagal menyiapkan komposisi: $detailGalat")
+                    .joinToString("\n\n---\n\n").take(10000)
+            )
             return
         }
-        val batasMacet = if (rc.fps > 61f) 90_000L else 45_000L
+        val durasiAktifMs = max(1L, min(lenMs, max(1L, durUs / 1000L - startUs / 1000L)))
+        val batasMacet = when {
+            tahapCadangan in 1..2 -> max(240_000L, min(900_000L, durasiAktifMs * 12L))
+            tahapCadangan >= 3 || rc.fps > 61f -> max(120_000L, min(360_000L, durasiAktifMs * 6L))
+            else -> max(90_000L, min(240_000L, durasiAktifMs * 4L))
+        }
         var jejak = ""
         var bergerak = android.os.SystemClock.elapsedRealtime()
         pewaktu.post(object : Runnable {
@@ -1528,16 +1745,22 @@ class MainActivity : Activity(), wa.Events {
                 val kini = android.os.SystemClock.elapsedRealtime()
                 val baru = "$persen:${f.length()}"
                 if (baru != jejak) { jejak = baru; bergerak = kini }
-                // Macet 45 detik: batalkan dan ulangi otomatis, tidak perlu ditekan berkali-kali.
+                // Batas tanpa kemajuan lebih longgar untuk encoder software yang memang lebih lambat.
                 if (kini - bergerak > batasMacet) {
                     jalan = false
                     try { t.cancel() } catch (e: Throwable) {}
+                    runCatching { f.delete() }
                     trafo = null; sibuk = false; aurora?.jeda(false)
-                    if (!cadangan) {
-                        note("Proses macet, mencoba profil kompatibilitas 480p/30fps...")
-                        resIdx = Perencana.RES_480; fpsIdx = 2; faktorBr = 1.0; tampilTab()
-                        exportVideo(startUs, lenMs, pratinjau, ulang, true)
-                    } else { kirimSetelah = false; beres(); note("Proses video macet di HP ini. Tutup aplikasi lain lalu coba lagi.") }
+                    if (tahapCadangan < 4) {
+                        cobaProfilBerikutnya("Transformer tidak menunjukkan kemajuan selama ${batasMacet / 1000} detik pada tahap encoder $tahapCadangan.")
+                    } else {
+                        kirimSetelah = false; beres()
+                        note("Pemrosesan video tidak menunjukkan kemajuan setelah semua profil dicoba. Coba tutup aplikasi lain dan periksa ruang penyimpanan.")
+                        tampilkanDetailGalatEkspor(
+                            (riwayatEncoder + "Tahap $tahapCadangan macet setelah ${batasMacet / 1000} detik. File: ${f.name}, ukuran sementara: ${f.length()} byte.")
+                                .joinToString("\n\n---\n\n").take(10000)
+                        )
+                    }
                     return
                 }
                 pewaktu.postDelayed(this, 500)
@@ -1546,7 +1769,18 @@ class MainActivity : Activity(), wa.Events {
         note("Memproses video...")
         try { t.start(komposisi, f.absolutePath) } catch (e: Throwable) {
             val detailGalat = rincianGalatEkspor(e)
-            kirimSetelah = false; beres(); note("Gagal memulai ekspor. Detail teknis: $detailGalat")
+            runCatching { f.delete() }
+            jalan = false; trafo = null; sibuk = false
+            if (tahapCadangan < 4) {
+                cobaProfilBerikutnya(detailGalat)
+            } else {
+                kirimSetelah = false; beres()
+                note("Pixora tidak dapat memulai proses ekspor. Buka detail teknis untuk diagnosis.")
+                tampilkanDetailGalatEkspor(
+                    (riwayatEncoder + "Tahap $tahapCadangan gagal memulai ekspor: $detailGalat")
+                        .joinToString("\n\n---\n\n").take(10000)
+                )
+            }
         }
     }
 
@@ -1760,12 +1994,19 @@ class MainActivity : Activity(), wa.Events {
 
     override fun note(s: String) = runOnUiThread {
         if (!::info.isInitialized) return@runOnUiThread
-        info.text = s
+        val adaDetail = detailEksporTerakhir != null
+        info.text = if (adaDetail) "$s\nKetuk pesan ini untuk detail teknis." else s
         info.setTextColor(redup)
         info.textSize = if (layar == 4) 13f else 14f
         info.typeface = Typeface.DEFAULT
         info.background = null
-        if (layar == 4) info.maxLines = 5
+        info.maxLines = if (layar == 4) 4 else 3
+        info.ellipsize = TextUtils.TruncateAt.END
+        info.isClickable = adaDetail
+        info.isFocusable = adaDetail
+        info.setOnClickListener(if (adaDetail) View.OnClickListener {
+            detailEksporTerakhir?.let { tampilkanDetailGalatEkspor(it) }
+        } else null)
         info.setPadding(0, d(6), 0, d(6))
     }
 }
