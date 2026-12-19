@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regresi statis untuk jalur encoder dan fallback Pixora 3.8.2."""
+"""Regresi statis untuk jalur encoder dan fallback Pixora 3.9.0."""
 from pathlib import Path
 
 root = Path(__file__).resolve().parents[2]

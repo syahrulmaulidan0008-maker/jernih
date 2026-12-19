@@ -160,7 +160,6 @@ class MainActivity : Activity(), wa.Events {
     private var kirimBox: LinearLayout? = null
     private var pbKirim: KProgress? = null
     private var pctTv: TextView? = null
-    private var drawerOverlay: FrameLayout? = null
     private var ketKirim: TextView? = null
 
     private val hijau = Tema.aksenTerang
@@ -229,7 +228,6 @@ class MainActivity : Activity(), wa.Events {
     override fun onStop() { terlihat = false; player?.pause(); super.onStop() }
 
     override fun onBackPressed() {
-        if (drawerOverlay != null) { tutupDrawer(); return }
         when (layar) {
             4 -> kembali()
             5 -> home()
@@ -272,7 +270,7 @@ class MainActivity : Activity(), wa.Events {
     }
 
     // ---------- kerangka layar ----------
-    private fun screen(title: String?, scroll: Boolean = true, withInfo: Boolean = true, back: Boolean = false, aksiKembali: () -> Unit = { kembali() }) {
+    private fun screen(title: String?, scroll: Boolean = true, withInfo: Boolean = true, back: Boolean = false, nav: Int = -1, aksiKembali: () -> Unit = { kembali() }) {
         TransitionManager.beginDelayedTransition(isi, TransitionSet().addTransition(Fade()).setDuration(220))
         anims.forEach { it.cancel() }; anims.clear()
         isi.removeAllViews()
@@ -282,7 +280,7 @@ class MainActivity : Activity(), wa.Events {
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
             clipChildren = false
-            setPadding(d(18), d(12), d(18), d(12))
+            setPadding(d(18), d(12), d(18), if (nav >= 0) d(106) else d(12))
         }
         if (scroll) isi.addView(ScrollView(this).apply { isFillViewport = true; clipChildren = false; overScrollMode = View.OVER_SCROLL_NEVER; addView(root) }, FrameLayout.LayoutParams(-1, -1))
         else isi.addView(root, FrameLayout.LayoutParams(-1, -1))
@@ -297,6 +295,7 @@ class MainActivity : Activity(), wa.Events {
             root.addView(bar, lp(-1, -2))
         }
         if (withInfo) info = text("", 14f, redup)
+        if (nav >= 0) tambahNav(nav)
     }
 
     private fun text(s: String, size: Float, color: Int = gelap, parent: LinearLayout = root) = TextView(this).apply {
@@ -306,8 +305,8 @@ class MainActivity : Activity(), wa.Events {
 
     private fun kartu(): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        background = kaca(26)
-        setPadding(d(18), d(14), d(18), d(18))
+        background = KacaDrawable(this@MainActivity, 26f, Tema.kaca, 0, true)
+        setPadding(d(18), d(14), d(18), d(24))
         root.addView(this, lp(-1, -2).apply { topMargin = d(12) })
     }
 
@@ -315,7 +314,7 @@ class MainActivity : Activity(), wa.Events {
         KButton(this, if (utama) Gaya.UTAMA else Gaya.KACA, ikon).apply {
             text = s
             setOnClickListener { f() }
-            val l = if (bobot > 0f) lp(0, d(60), bobot) else lp(-1, d(62))
+            val l = if (bobot > 0f) lp(0, d(64), bobot) else lp(-1, d(64))
             l.topMargin = d(4)
             parent.addView(this, l)
         }
@@ -512,23 +511,20 @@ class MainActivity : Activity(), wa.Events {
 
     // ---------- beranda ----------
     private fun updatePill() {
-        pill?.let { it.teks = if (terhubung) "WhatsApp terhubung" else "Menyambungkan..."; it.hidup = terhubung }
+        pill?.let { it.teks = if (terhubung) "Terhubung" else "Menyambungkan..."; it.hidup = terhubung }
     }
 
     private fun home() {
         if (!linked) { connectScreen(); return }
         layar = 3
-        screen(null, scroll = true, withInfo = false)
+        screen(null, scroll = true, withInfo = false, nav = 0)
         val atas = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; clipChildren = false }
         atas.addView(logo(46), lp(d(46), d(46)))
         atas.addView(TextView(this).apply { text = "Pixora"; textSize = 24f; typeface = Typeface.DEFAULT_BOLD; setTextColor(gelap); setPadding(d(8), 0, 0, 0) }, lp(0, -2, 1f))
         val pl = KPill(this)
         pill = pl
         updatePill()
-        atas.addView(pl, lp(-2, d(34)).apply { rightMargin = d(10) })
-        val menu = KTombolIkon(this, Ikon.MENU)
-        menu.setOnClickListener { bukaDrawer() }
-        atas.addView(menu, lp(d(44), d(44)))
+        atas.addView(pl, lp(-2, d(34)))
         root.addView(atas, lp(-1, -2))
         val judul = TextView(this).apply {
             val s = SpannableString("Video Status-mu,\nkini jernih.")
@@ -540,18 +536,25 @@ class MainActivity : Activity(), wa.Events {
         val sub = TextView(this).apply { text = "Pixora menghitung resolusi dan bitrate yang pas supaya video tidak burik saat sampai di WhatsApp."; textSize = 14f; setTextColor(redup); setPadding(0, 0, 0, d(10)) }
         root.addView(sub, lp(-1, -2))
         val hero = KHero(this, R.drawable.pixora_hero)
-        root.addView(hero, lp(-1, d(228)).apply { topMargin = d(6) })
-        val fitur = LinearLayout(this).apply { clipChildren = false; gravity = Gravity.CENTER_VERTICAL }
-        listOf("Anti burik", "Bitrate cerdas", "Penajam tanpa halo", "AI Foto").forEachIndexed { i, label ->
-            val chip = TextView(this).apply {
-                text = label; textSize = 11.5f; typeface = Typeface.DEFAULT_BOLD
-                setTextColor(if (i == 0) Color.WHITE else redup)
-                background = if (i == 0) gradTombol(18) else KacaDrawable(this@MainActivity, 18f)
-                setPadding(d(13), d(9), d(13), d(9))
+        root.addView(hero, lp(-1, d(208)).apply { topMargin = d(6) })
+        // Grid 2x2 dengan lebar sama: teks selalu utuh, tidak ada chip yang terpotong di tepi layar.
+        val fitur = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val daftar = listOf("Anti burik", "Bitrate cerdas", "Tanpa halo", "AI Foto")
+        for (b in 0..1) {
+            val baris = LinearLayout(this)
+            for (k in 0..1) {
+                val i = b * 2 + k
+                val chip = TextView(this).apply {
+                    text = daftar[i]; textSize = 13f; typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
+                    maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+                    setTextColor(if (i == 0) Color.WHITE else Tema.aksen)
+                    background = if (i == 0) gradTombol(20) else KacaDrawable(this@MainActivity, 20f, Color.WHITE)
+                }
+                baris.addView(chip, lp(0, d(40), 1f).apply { if (k == 0) rightMargin = d(8) })
             }
-            fitur.addView(chip, lp(-2, -2).apply { rightMargin = d(7) })
+            fitur.addView(baris, lp(-1, -2).apply { topMargin = d(8) })
         }
-        root.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(fitur) }, lp(-1, -2).apply { topMargin = d(12) })
+        root.addView(fitur, lp(-1, -2).apply { topMargin = d(6) })
         root.addView(View(this), lp(1, 0, 1f))
         val b1 = button("Pilih video", true, root, 0f, Ikon.VIDEO) { galeri(2) }
         val b2 = button("Pilih foto", false, root, 0f, Ikon.FOTO) { galeri(1) }
@@ -559,61 +562,24 @@ class MainActivity : Activity(), wa.Events {
         masuk(listOf(atas, judul, sub, hero, b1, b2, ket))
     }
 
-    private fun tutupDrawer() {
-        drawerOverlay?.let { isi.removeView(it) }
-        drawerOverlay = null
-    }
-
-    private fun bukaDrawer() {
-        if (drawerOverlay != null) return
-        val overlay = FrameLayout(this)
-        overlay.setBackgroundColor(Color.argb(150, 2, 6, 16))
-        overlay.alpha = 0f
-        overlay.setOnClickListener { tutupDrawer() }
-        val panel = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(d(18), d(24), d(18), d(20))
-            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Tema.ink1, Tema.ink0)).apply {
-                cornerRadii = floatArrayOf(0f, 0f, d(26).toFloat(), d(26).toFloat(), d(26).toFloat(), d(26).toFloat(), 0f, 0f)
-                setStroke(d(1), Tema.tepiRedup)
-            }
-            isClickable = true
-            setOnClickListener { }
-        }
-        val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        header.addView(logo(52), lp(d(52), d(52)))
-        header.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; setPadding(d(10), 0, 0, 0)
-            addView(TextView(this@MainActivity).apply { text = "Pixora"; textSize = 22f; typeface = Typeface.DEFAULT_BOLD; setTextColor(gelap) })
-            addView(TextView(this@MainActivity).apply { text = "MEDIA ENHANCEMENT"; textSize = 9f; letterSpacing = 0.12f; setTextColor(Tema.teks3) })
-        }, lp(0, -2, 1f))
-        panel.addView(header, lp(-1, -2).apply { bottomMargin = d(18) })
-        fun item(ikon: Ikon, label: String, detail: String, action: () -> Unit) {
-            val row = KMenuItem(this, ikon, label, detail)
-            row.setOnClickListener { tutupDrawer(); action() }
-            panel.addView(row, lp(-1, d(66)).apply { topMargin = d(10) })
-        }
-        item(Ikon.BERANDA, "Beranda", "Kembali ke studio Pixora") { home() }
-        item(Ikon.GALERI, "Galeri", "Pilih foto atau video dari perangkat") { galeri(0) }
-        item(Ikon.RIWAYAT, "Riwayat", "Lihat media yang tersedia di galeri") { galeri(0) }
-        item(Ikon.ATUR, "Pengaturan", "Cara Pixora memilih kualitas") {
-            AlertDialog.Builder(this).setTitle("Cara Pixora memilih kualitas")
-                .setMessage("Mode Otomatis menjaga video sumber bila format dan kualitasnya sudah sesuai. Jika perlu encode ulang, Pixora mempertahankan FPS lebih dahulu dan menurunkan resolusi sebelum mengurangi frame rate. Upscale hanya dilakukan bila dipilih manual. WhatsApp tetap dapat mengompres ulang Status.")
+    /** Item bilah bawah: 0 Beranda, 1 Galeri, 2 dan 3 membuka dialog (pilihan tab tidak berpindah). */
+    private fun navPilih(i: Int): Boolean {
+        when (i) {
+            0 -> if (layar != 3) home()
+            1 -> if (layar != 5) galeri(0)
+            2 -> AlertDialog.Builder(this).setTitle("Cara Pixora memilih kualitas")
+                .setMessage("Resolusi dan frame rate dipilih otomatis dari anggaran bit: batas ukuran file dibagi durasi video. Video tidak pernah diperbesar. Bila perlu, ubah pilihan di tab Video pada editor.")
                 .setPositiveButton("Mengerti", null).show()
-        }
-        item(Ikon.INFO, "Tentang Pixora", "Pemrosesan media di perangkat") {
-            AlertDialog.Builder(this).setTitle("Tentang Pixora")
+            else -> AlertDialog.Builder(this).setTitle("Tentang Pixora")
                 .setMessage("Pixora meningkatkan kualitas foto dan video dengan pemrosesan GPU dan AI, langsung di HP.")
                 .setPositiveButton("Tutup", null).show()
         }
-        panel.addView(View(this), lp(1, 0, 1f))
-        panel.addView(TextView(this).apply { text = "PIXORA  •  MEDIA STUDIO"; textSize = 10f; letterSpacing = 0.08f; gravity = Gravity.CENTER; setTextColor(Tema.teks3) }, lp(-1, d(36)))
-        overlay.addView(panel, FrameLayout.LayoutParams(d(310), -1, Gravity.START))
-        isi.addView(overlay, FrameLayout.LayoutParams(-1, -1))
-        drawerOverlay = overlay
-        overlay.animate().alpha(1f).setDuration(180).start()
-        panel.translationX = -d(310).toFloat()
-        panel.animate().translationX(0f).setDuration(240).setInterpolator(DecelerateInterpolator()).start()
+        return false
+    }
+
+    private fun tambahNav(aktif: Int) {
+        val bar = KNavBar(this, listOf(Ikon.BERANDA to "Beranda", Ikon.GALERI to "Galeri", Ikon.ATUR to "Cara kerja", Ikon.INFO to "Tentang"), aktif) { navPilih(it) }
+        isi.addView(bar, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply { setMargins(d(14), 0, d(14), d(4)) })
     }
 
     private fun resetMedia() {
@@ -710,7 +676,7 @@ class MainActivity : Activity(), wa.Events {
 
     private fun galeri(filter: Int) {
         layar = 5; galeriFilter = filter
-        screen("Pilih media", scroll = false, withInfo = false, back = true, aksiKembali = { home() })
+        screen("Pilih media", scroll = false, withInfo = false, back = true, nav = 1, aksiKembali = { home() })
         if (!izinMedia()) {
             val k = kartu()
             text("Pixora butuh izin membaca foto dan video agar bisa menampilkan galerimu di sini.", 14f, gelap, k)
@@ -803,7 +769,7 @@ class MainActivity : Activity(), wa.Events {
         }
         lencana?.let { l ->
             (l.parent as? android.view.ViewGroup)?.removeView(l)
-            if (isVideo) previewBox.addView(l, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = d(12) })
+            if (isVideo) previewBox.addView(l, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = d(50) })
         }
     }
 
