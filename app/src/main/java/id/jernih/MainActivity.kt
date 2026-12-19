@@ -148,6 +148,7 @@ class MainActivity : Activity(), wa.Events {
     private var barisPreset: KChips? = null
     private var sbKej: SeekBar? = null
     private var kirimSetelah = false
+    private var simpanSetelah = false
     private var prosesAktif = false
     private var terlihat = true
     private var player: ExoPlayer? = null
@@ -585,7 +586,7 @@ class MainActivity : Activity(), wa.Events {
     private fun resetMedia() {
         cmpFile = null; out = null; volAsli = 100; asliMute = false
         // Jangan bawa koreksi bitrate dari ekspor media sebelumnya ke video yang baru dipilih.
-        faktorBr = 1.0; kirimSetelah = false
+        faktorBr = 1.0; kirimSetelah = false; simpanSetelah = false
         mimeKontainerSumber = ""; mimeVideoSumber = ""; mimeAudioSumber = ""; ukuranSumberByte = 0L
     }
 
@@ -622,7 +623,7 @@ class MainActivity : Activity(), wa.Events {
         hentiProses()
         versi++
         try { trafo?.cancel() } catch (e: Throwable) {}
-        trafo = null; sibuk = false; kirimSetelah = false; layarNyala(false)
+        trafo = null; sibuk = false; kirimSetelah = false; simpanSetelah = false; layarNyala(false)
         aurora?.jeda(false); pbExport?.visibility = View.GONE
     }
 
@@ -750,7 +751,7 @@ class MainActivity : Activity(), wa.Events {
         val aksi = LinearLayout(this)
         root.addView(aksi, lp(-1, -2).apply { topMargin = d(6) })
         button("Pratinjau", false, aksi, 1f, Ikon.MAIN) { if (isVideo) exportVideo(0, 3000, true) else refreshPreview() }
-        button(if (isVideo) "Simpan video" else "Simpan foto", true, aksi, 1.35f, Ikon.KILAT) { if (isVideo) { faktorBr = 1.0; exportVideo(0, 60000, false) } else terapkanFoto() }
+        button("Kirim ke Status", true, aksi, 1.5f, Ikon.KIRIM) { kirimDialog() }
         if (isVideo) siapkanPemutar()
         tampilTab()
         if (!isVideo) refreshPreview()
@@ -1239,13 +1240,15 @@ class MainActivity : Activity(), wa.Events {
             cmpBar = sb
             button("Pratinjau 3 detik", false, col, 0f, Ikon.MAIN) { exportVideo(tPos, 3000, true) }
         }
+        button("Simpan ke galeri", false, col, 0f, Ikon.GALERI) { simpanKeGaleri() }
         button("Reset zoom", false, col) { cmp?.reset() }
     }
 
     private fun kirimDialog() {
         if (sibuk) { note("Tunggu, masih memproses..."); return }
         if (out == null) {
-            if (isVideo) { kirimSetelah = true; faktorBr = 1.0; exportVideo(0, 60000, false) } else note("Tekan Terapkan HD dulu")
+            kirimSetelah = true
+            if (isVideo) { faktorBr = 1.0; exportVideo(0, 60000, false) } else terapkanFoto()
             return
         }
         val et = EditText(this).apply { hint = "Keterangan (boleh kosong)"; setPadding(d(20), d(12), d(20), d(12)) }
@@ -1312,8 +1315,62 @@ class MainActivity : Activity(), wa.Events {
                     cmp?.set(o, r)
                     out = f
                     note("Sudah HD $w x $h (${"%.1f".format(f.length() / 1048576.0)} MB).$ket Cubit foto untuk memeriksa detail.")
+                    val lanjutKirim = kirimSetelah
+                    val lanjutSimpan = simpanSetelah
+                    kirimSetelah = false; simpanSetelah = false
+                    if (lanjutKirim) kirimDialog() else if (lanjutSimpan) simpanKeGaleri()
                 }
-            } catch (e: Throwable) { sibuk = false; note("Gagal: ${ramah(e)}") }
+            } catch (e: Throwable) { sibuk = false; kirimSetelah = false; simpanSetelah = false; note("Gagal: ${ramah(e)}") }
+        }
+    }
+
+    /** Menyimpan hasil ke galeri (Movies/Pixora atau Pictures/Pixora). Memproses dulu bila hasil belum ada. */
+    private fun simpanKeGaleri() {
+        if (sibuk) { note("Tunggu, masih memproses..."); return }
+        val f = out
+        if (f == null) {
+            simpanSetelah = true
+            if (isVideo) { faktorBr = 1.0; exportVideo(0, 60000, false) } else terapkanFoto()
+            return
+        }
+        if (Build.VERSION.SDK_INT < 29 && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), 22)
+            note("Izinkan akses penyimpanan, lalu tekan Simpan ke galeri lagi.")
+            return
+        }
+        val video = isVideo
+        thread {
+            try {
+                val nama = "Pixora_" + java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(java.util.Date()) + "." + f.extension
+                val mime = if (video) "video/mp4" else "image/jpeg"
+                val folder = if (video) android.os.Environment.DIRECTORY_MOVIES else android.os.Environment.DIRECTORY_PICTURES
+                if (Build.VERSION.SDK_INT >= 29) {
+                    val v = android.content.ContentValues().apply {
+                        put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, nama)
+                        put(android.provider.MediaStore.MediaColumns.MIME_TYPE, mime)
+                        put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, "$folder/Pixora")
+                        put(android.provider.MediaStore.MediaColumns.IS_PENDING, 1)
+                    }
+                    val koleksi = if (video) android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI else android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+                    val uri = contentResolver.insert(koleksi, v) ?: throw java.io.IOException("Galeri menolak membuat berkas")
+                    try {
+                        (contentResolver.openOutputStream(uri) ?: throw java.io.IOException("Tidak bisa menulis ke galeri")).use { o -> f.inputStream().use { it.copyTo(o) } }
+                        val selesai = android.content.ContentValues().apply { put(android.provider.MediaStore.MediaColumns.IS_PENDING, 0) }
+                        contentResolver.update(uri, selesai, null, null)
+                    } catch (e: Throwable) { contentResolver.delete(uri, null, null); throw e }
+                } else {
+                    @Suppress("DEPRECATION")
+                    val dir = File(android.os.Environment.getExternalStoragePublicDirectory(folder), "Pixora")
+                    dir.mkdirs()
+                    val tujuan = File(dir, nama)
+                    f.copyTo(tujuan, overwrite = true)
+                    android.media.MediaScannerConnection.scanFile(this, arrayOf(tujuan.absolutePath), arrayOf(mime), null)
+                }
+                runOnUiThread {
+                    note("Tersimpan di galeri: ${if (video) "Movies" else "Pictures"}/Pixora/$nama")
+                    Toast.makeText(this, "Tersimpan di galeri", Toast.LENGTH_SHORT).show()
+                }
+            } catch (e: Throwable) { runOnUiThread { note("Gagal menyimpan ke galeri: ${ramah(e)}") } }
         }
     }
 
@@ -1501,7 +1558,7 @@ class MainActivity : Activity(), wa.Events {
             val riwayatBaru = (riwayatEncoder + "Tahap $tahapCadangan gagal: ${detail.take(1400)}").takeLast(5)
             val profil = StrategiEncoder.untukTahap(tahapBerikut)
             if (profil == null) {
-                kirimSetelah = false
+                kirimSetelah = false; simpanSetelah = false
                 beres()
                 note("Ekspor gagal setelah semua strategi encoder dicoba. Buka detail teknis untuk diagnosis.")
                 tampilkanDetailGalatEkspor((riwayatBaru + detail).joinToString("\n\n---\n\n").take(10000))
@@ -1553,14 +1610,15 @@ class MainActivity : Activity(), wa.Events {
                     } else {
                         val rp = hasil!!
                         val lanjutKirim = kirimSetelah
-                        kirimSetelah = false
+                        val lanjutSimpan = simpanSetelah
+                        kirimSetelah = false; simpanSetelah = false
                         out = f; cmpFile = f; cmpOffsetUs = 0L; cmpDurUs = min(60_000_000L, durUs)
                         beres()
                         cmpBar?.apply { isEnabled = true; progress = 0 }
                         bandingkan(0)
                         note("Video asli dipertahankan: ${rp.ringkas}. Tidak ada encode ulang." +
                             if (rp.peringatan.isNotEmpty()) " Catatan: ${rp.peringatan.joinToString("; ")}." else "")
-                        if (lanjutKirim) kirimDialog()
+                        if (lanjutKirim) kirimDialog() else if (lanjutSimpan) simpanKeGaleri()
                     }
                 }
             }
@@ -1607,7 +1665,8 @@ class MainActivity : Activity(), wa.Events {
                         runOnUiThread {
                             if (media != u) { f.delete(); beres(); return@runOnUiThread }
                             val lanjutKirim = kirimSetelah
-                            kirimSetelah = false
+                            val lanjutSimpan = simpanSetelah
+                            kirimSetelah = false; simpanSetelah = false
                             beres()
                             val rp = hasilPeriksa
                             when {
@@ -1636,7 +1695,7 @@ class MainActivity : Activity(), wa.Events {
                                     cmpBar?.apply { isEnabled = true; progress = 0 }
                                     bandingkan(0)
                                     note("Video siap: ${rp.ringkas}." + if (rp.peringatan.isNotEmpty()) " Catatan: ${rp.peringatan.joinToString("; ")}." else " Semua pemeriksaan lolos.")
-                                    if (lanjutKirim) kirimDialog()
+                                    if (lanjutKirim) kirimDialog() else if (lanjutSimpan) simpanKeGaleri()
                                 }
                             }
                         }
@@ -1651,7 +1710,7 @@ class MainActivity : Activity(), wa.Events {
                         aurora?.jeda(false)
                         cobaProfilBerikutnya(detailGalat)
                     } else {
-                        kirimSetelah = false
+                        kirimSetelah = false; simpanSetelah = false
                         beres()
                         note("Ekspor gagal setelah mencoba encoder software dan hardware. Detail disimpan untuk diagnosis.")
                         tampilkanDetailGalatEkspor(
@@ -1720,7 +1779,7 @@ class MainActivity : Activity(), wa.Events {
                     if (tahapCadangan < 4) {
                         cobaProfilBerikutnya("Transformer tidak menunjukkan kemajuan selama ${batasMacet / 1000} detik pada tahap encoder $tahapCadangan.")
                     } else {
-                        kirimSetelah = false; beres()
+                        kirimSetelah = false; simpanSetelah = false; beres()
                         note("Pemrosesan video tidak menunjukkan kemajuan setelah semua profil dicoba. Coba tutup aplikasi lain dan periksa ruang penyimpanan.")
                         tampilkanDetailGalatEkspor(
                             (riwayatEncoder + "Tahap $tahapCadangan macet setelah ${batasMacet / 1000} detik. File: ${f.name}, ukuran sementara: ${f.length()} byte.")
@@ -1740,7 +1799,7 @@ class MainActivity : Activity(), wa.Events {
             if (tahapCadangan < 4) {
                 cobaProfilBerikutnya(detailGalat)
             } else {
-                kirimSetelah = false; beres()
+                kirimSetelah = false; simpanSetelah = false; beres()
                 note("Pixora tidak dapat memulai proses ekspor. Buka detail teknis untuk diagnosis.")
                 tampilkanDetailGalatEkspor(
                     (riwayatEncoder + "Tahap $tahapCadangan gagal memulai ekspor: $detailGalat")

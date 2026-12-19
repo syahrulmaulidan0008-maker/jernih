@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regresi statis untuk jalur encoder dan fallback Pixora 3.9.0."""
+"""Regresi statis untuk jalur encoder dan fallback Pixora 3.9.1."""
 from pathlib import Path
 
 root = Path(__file__).resolve().parents[2]
@@ -61,5 +61,10 @@ assert "exportVideo(startUs, lenMs, false, ulang + 1, tahapCadangan, paksaEncode
 ui = (root / "app/src/main/java/id/jernih/Kanvas.kt").read_text(encoding="utf-8")
 assert "#F4F8FF" in ui and "#14264F" in ui and "#246BFD" in ui
 assert "Color.argb(238, 255, 255, 255)" in ui
+
+# Alur kirim: editor wajib punya tombol Kirim ke Status dan hasil wajib bisa disimpan ke galeri.
+assert 'button("Kirim ke Status"' in main, "editor harus punya tombol Kirim ke Status"
+assert "private fun simpanKeGaleri" in main, "hasil harus bisa disimpan ke galeri"
+assert "else terapkanFoto()" in main and "if (lanjutKirim) kirimDialog()" in main, "kirim harus otomatis memproses dulu"
 
 print("PASS: encoder strategy, codec diagnostics, clip bounds, UI palette, and fallback shader regression")
