@@ -35,6 +35,8 @@ object Perencana {
     const val RES_1080 = 2
     const val RES_480 = 3
     const val RES_360 = 4
+    /** Pertahankan resolusi sumber (dibatasi 1080p karena WhatsApp tidak menampilkan lebih dari itu). */
+    const val RES_ASLI = 5
     const val FPS_OTOMATIS = 0
     const val FPS_ASLI = 1
     const val FPS_30 = 2
@@ -65,23 +67,37 @@ object Perencana {
      * dan tidak ada permintaan edit. Pemeriksaan ini sengaja konservatif: bila ragu, encode ulang.
      */
     fun bolehPertahankanAsli(
-        s: Sumber,
-        batasMb: Int,
-        modeRes: Int,
-        modeFps: Int,
-        efekNetral: Boolean,
-        audioAsli: Boolean,
-        klipUtuh: Boolean
-    ): Boolean {
-        if (modeRes != RES_OTOMATIS || modeFps != FPS_OTOMATIS || !efekNetral || !audioAsli || !klipUtuh) return false
-        if (s.mimeKontainer != "video/mp4" || s.mimeVideo != "video/avc") return false
-        if (s.mimeAudio.isNotEmpty() && s.mimeAudio != "audio/mp4a-latm") return false
-        if (s.ukuranByte < 2048L || s.durasiS <= 0.0 || s.durasiS > 60.5) return false
-        if (s.fps < 20f || s.fps > 60.5f) return false
-        if (min(s.lebar, s.tinggi) > 1080 || max(s.lebar, s.tinggi) > 1920) return false
-        if (batasMb > 0 && s.ukuranByte > batasMb.toLong() * 1024L * 1024L) return false
+        s: Sumber, batasMb: Int, modeRes: Int, modeFps: Int, efekNetral: Boolean, audioAsli: Boolean, klipUtuh: Boolean
+    ): Boolean = alasanTidakLangsung(s, batasMb, modeRes, modeFps, efekNetral, audioAsli, klipUtuh) == null
+
+    /**
+     * Alasan satu kalimat mengapa video tidak bisa dikirim apa adanya, atau null bila bisa.
+     * Dipakai UI supaya pemakai tahu apakah videonya akan di-encode ulang dan kenapa.
+     */
+    fun alasanTidakLangsung(
+        s: Sumber, batasMb: Int, modeRes: Int, modeFps: Int, efekNetral: Boolean, audioAsli: Boolean, klipUtuh: Boolean
+    ): String? {
+        if ((modeRes != RES_OTOMATIS && modeRes != RES_ASLI) || (modeFps != FPS_OTOMATIS && modeFps != FPS_ASLI))
+            return "resolusi atau frame rate diubah manual"
+        if (!efekNetral) return "ada penajam atau efek yang aktif"
+        if (!audioAsli) return "suara diubah (volume atau dimatikan)"
+        if (!klipUtuh) return "klip lebih dari 60 detik atau dipotong"
+        if (s.mimeVideo != "video/avc") return when (s.mimeVideo) {
+            "video/hevc" -> "video memakai HEVC (H.265); WhatsApp lebih aman dengan H.264"
+            "" -> "format video sumber tidak terbaca"
+            else -> "format video sumber bukan H.264"
+        }
+        if (s.mimeKontainer != "video/mp4") return "wadah file bukan MP4"
+        if (s.mimeAudio.isNotEmpty() && s.mimeAudio != "audio/mp4a-latm") return "suara bukan AAC"
+        if (s.ukuranByte < 2048L || s.durasiS <= 0.0) return "metadata sumber tidak lengkap"
+        if (s.durasiS > 60.5) return "durasi lebih dari 60 detik"
+        if (s.fps < 20f || s.fps > 60.5f) return "frame rate di luar 20 sampai 60 fps"
+        if (min(s.lebar, s.tinggi) > 1080 || max(s.lebar, s.tinggi) > 1920) return "resolusi di atas 1080p"
+        if (batasMb > 0 && s.ukuranByte > batasMb.toLong() * 1024L * 1024L)
+            return "ukuran asli ${"%.0f".format(s.ukuranByte / 1048576.0)} MB melebihi batas $batasMb MB"
         val ambang = if (s.fps > 30.5f) BPP_PERTAHANKAN_FPS else BPP_TARGET
-        return bppSumber(s) >= ambang
+        if (bppSumber(s) < ambang) return "video asli sudah terkompresi berat, jadi diperbaiki"
+        return null
     }
 
     class Masukan(
@@ -209,6 +225,7 @@ object Perencana {
         when (m.modeRes) {
             RES_720 -> sisi = 720
             RES_1080 -> sisi = 1080
+            RES_ASLI -> sisi = min(pendek, 1080)
             RES_480 -> sisi = 480
             RES_360 -> sisi = 360
             else -> {

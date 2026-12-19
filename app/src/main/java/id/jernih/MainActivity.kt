@@ -104,6 +104,7 @@ class MainActivity : Activity(), wa.Events {
     private var pill: KPill? = null
     private var lencana: KLencana? = null
     private var gauge: KGauge? = null
+    private var ketAsli: TextView? = null
     private var pbExport: KProgress? = null
     private var aurora: AuroraView? = null
     private var media: Uri? = null
@@ -568,18 +569,16 @@ class MainActivity : Activity(), wa.Events {
         when (i) {
             0 -> if (layar != 3) home()
             1 -> if (layar != 5) galeri(0)
-            2 -> AlertDialog.Builder(this).setTitle("Cara Pixora memilih kualitas")
-                .setMessage("Resolusi dan frame rate dipilih otomatis dari anggaran bit: batas ukuran file dibagi durasi video. Video tidak pernah diperbesar. Bila perlu, ubah pilihan di tab Video pada editor.")
-                .setPositiveButton("Mengerti", null).show()
+            2 -> if (layar != 6) statusScreen()
             else -> AlertDialog.Builder(this).setTitle("Tentang Pixora")
-                .setMessage("Pixora meningkatkan kualitas foto dan video dengan pemrosesan GPU dan AI, langsung di HP.")
+                .setMessage("Pixora meningkatkan foto dan video dengan GPU dan AI langsung di HP.\n\nResolusi dan frame rate dipilih otomatis dari anggaran bit (batas ukuran dibagi durasi). Video tidak pernah diperbesar. Pilih Pertahankan kualitas asli di tab Video bila ingin video dikirim apa adanya.")
                 .setPositiveButton("Tutup", null).show()
         }
         return false
     }
 
     private fun tambahNav(aktif: Int) {
-        val bar = KNavBar(this, listOf(Ikon.BERANDA to "Beranda", Ikon.GALERI to "Galeri", Ikon.ATUR to "Cara kerja", Ikon.INFO to "Tentang"), aktif) { navPilih(it) }
+        val bar = KNavBar(this, listOf(Ikon.BERANDA to "Beranda", Ikon.GALERI to "Galeri", Ikon.RIWAYAT to "Status", Ikon.INFO to "Tentang"), aktif) { navPilih(it) }
         isi.addView(bar, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply { setMargins(d(14), 0, d(14), d(4)) })
     }
 
@@ -588,6 +587,62 @@ class MainActivity : Activity(), wa.Events {
         // Jangan bawa koreksi bitrate dari ekspor media sebelumnya ke video yang baru dipilih.
         faktorBr = 1.0; kirimSetelah = false; simpanSetelah = false
         mimeKontainerSumber = ""; mimeVideoSumber = ""; mimeAudioSumber = ""; ukuranSumberByte = 0L
+    }
+
+    // ---------- status terkirim dan hapus ----------
+    private fun waktuLalu(detik: Long): String {
+        val m = (System.currentTimeMillis() / 1000 - detik) / 60
+        return when {
+            m < 1 -> "baru saja"
+            m < 60 -> "$m menit lalu"
+            else -> "${m / 60} jam ${m % 60} menit lalu"
+        }
+    }
+
+    private fun daftarStatus(): List<Triple<String, Long, Pair<Boolean, Int>>> = try {
+        val a = org.json.JSONArray(Wa.riwayat())
+        (0 until a.length()).map { val o = a.getJSONObject(it); Triple(o.getString("id"), o.getLong("waktu"), Pair(o.getBoolean("video"), o.getInt("n"))) }
+    } catch (e: Throwable) { emptyList() }
+
+    private fun statusScreen() {
+        layar = 6
+        screen("Status terkirim", scroll = true, withInfo = true, back = true, nav = 2, aksiKembali = { home() })
+        info.text = "Status WhatsApp aktif 24 jam. Di sini kamu bisa menariknya lebih cepat dari semua kontak."
+        val daftar = daftarStatus()
+        if (daftar.isEmpty()) {
+            text("Belum ada status dari Pixora yang masih aktif.", 15f, redup).setPadding(0, d(24), 0, d(6))
+            return
+        }
+        for ((id, waktu, meta) in daftar) {
+            val k = kartu()
+            text((if (meta.first) "Video" else "Foto") + " · " + waktuLalu(waktu), 16f, gelap, k).apply { gravity = Gravity.START; typeface = Typeface.DEFAULT_BOLD }
+            text("Dikirim ke sekitar ${meta.second} kontak", 13f, redup, k).gravity = Gravity.START
+            button("Hapus status", false, k, 0f, null) { hapusStatus(id, meta.second) { statusScreen() } }.also { it.gaya = Gaya.BAHAYA }
+        }
+    }
+
+    /** Menarik status dari semua penerima. Berhasil berarti server WhatsApp menerima perintah hapus. */
+    private fun hapusStatus(id: String, n: Int, selesai: () -> Unit) {
+        AlertDialog.Builder(this).setTitle("Hapus status ini?")
+            .setMessage("Pixora akan menarik status dari sekitar $n kontak. Yang sudah sempat melihatnya tidak bisa dibatalkan, dan status yang sudah dihapus tidak bisa dikembalikan.")
+            .setPositiveButton("Hapus") { _, _ ->
+                note("Menghapus status...")
+                thread {
+                    try {
+                        mulaiLayanan()
+                        // Start aman dipanggil berulang; memastikan klien WhatsApp aktif walau aplikasi baru dibuka.
+                        Wa.start(filesDir.absolutePath, this)
+                        val jumlah = Wa.hapus(id)
+                        runOnUiThread {
+                            Toast.makeText(this, "Status dihapus untuk sekitar $jumlah kontak", Toast.LENGTH_LONG).show()
+                            selesai()
+                        }
+                    } catch (e: Throwable) {
+                        runOnUiThread { note("Gagal menghapus status: ${ramah(e)}") }
+                    }
+                }
+            }
+            .setNegativeButton("Batal", null).show()
     }
 
     private fun kembali() { batalEkspor(); player?.release(); player = null; vEfek = null; vDeblok = null; resetMedia(); home() }
@@ -836,6 +891,7 @@ class MainActivity : Activity(), wa.Events {
             lencana?.set("${r.resolusi}p · ${"%.0f".format(r.fps)} fps · ${r.tingkat.label}", Tema.warnaSkor(r.skor))
             gauge?.set(r, Perencana.saran(r, m))
         }
+        segarkanKetAsli()
         terapEfek()
     }
 
@@ -897,6 +953,35 @@ class MainActivity : Activity(), wa.Events {
         mimeKontainerSumber, mimeVideoSumber, mimeAudioSumber,
         vW, vH, fpsAsli, durUs / 1_000_000.0, ukuranSumberByte
     )
+
+    /** Mengapa video ini tidak bisa dikirim apa adanya (null bila bisa). Dipakai kartu "Kualitas asli". */
+    private fun alasanTidakLangsung(): String? {
+        val klipUtuh = durUs > 0L && durUs <= 60_000_000L
+        val netral = atur == Atur(0, 0, 0, 0, 0)
+        return Perencana.alasanTidakLangsung(
+            sumberVideo(), when (batasIdx) { 0 -> 16; 1 -> 32; else -> 0 }, resIdx, fpsIdx, netral,
+            audioAsli = !asliMute && volAsli >= 100, klipUtuh = klipUtuh
+        )
+    }
+
+    private fun segarkanKetAsli() {
+        val t = ketAsli ?: return
+        val a = alasanTidakLangsung()
+        t.text = if (a == null) "Video ini dikirim apa adanya: tanpa encode ulang, kualitasnya sama persis dengan video di perangkatmu."
+        else "Akan di-encode ulang karena $a. Pixora memakai bitrate setinggi batas ukuran agar detail tetap terjaga."
+    }
+
+    /** Satu ketukan: tanpa efek, resolusi dan fps asli, batas 32 MB, suara asli penuh. */
+    private fun terapkanKualitasAsli() {
+        if (sibuk) return
+        resIdx = Perencana.RES_ASLI; fpsIdx = Perencana.FPS_ASLI; batasIdx = 1
+        presetIdx = 0; atur = Atur(0, 0, 0, 0, 0); autoAtur = atur
+        asliMute = false; volAsli = 100
+        usang(); terapEfek()
+        siapkanPemutar()
+        tampilTab()
+        note("Mode kualitas asli aktif. Tidak ada efek tambahan, resolusi dan frame rate dipertahankan.")
+    }
 
     private fun bolehPertahankanSumber(startUs: Long, lenMs: Long, batasMb: Int): Boolean {
         val durasiMs = durUs / 1000L
@@ -1161,6 +1246,12 @@ class MainActivity : Activity(), wa.Events {
 
     private fun tabHasil(col: LinearLayout) {
         if (isVideo) {
+            text("Kualitas asli", 14f, gelap, col).gravity = Gravity.START
+            val ka = text("", 12.5f, redup, col)
+            ka.gravity = Gravity.START
+            ketAsli = ka
+            button("Pertahankan kualitas asli", false, col, 0f, Ikon.VIDEO) { terapkanKualitasAsli() }
+            text("Pixora tidak mengompres ulang saat mengunggah. Pemrosesan di sisi WhatsApp berada di luar kendali Pixora.", 11.5f, Tema.teks3, col).gravity = Gravity.START
             val g = KGauge(this)
             gauge = g
             col.addView(g, lp(-1, -2).apply { topMargin = d(6); bottomMargin = d(4) })
@@ -1182,8 +1273,9 @@ class MainActivity : Activity(), wa.Events {
                 ket.text = "Hasil $w x $h piksel. Asli ${o.width} x ${o.height}."
             }
         }
-        chips(if (isVideo) listOf("Otomatis", "720p", "1080p") else listOf("Asli", "2x", "4x"), resIdx.coerceIn(0, 2), col) {
-            resIdx = it; usang(); ukuran()
+        chips(if (isVideo) listOf("Otomatis", "720p", "1080p", "Asli") else listOf("Asli", "2x", "4x"),
+            if (isVideo && resIdx == Perencana.RES_ASLI) 3 else resIdx.coerceIn(0, 2), col) {
+            resIdx = if (isVideo && it == 3) Perencana.RES_ASLI else it; usang(); ukuran()
             if (isVideo && !sibuk) siapkanPemutar()
         }
         if (!isVideo) {
@@ -1984,6 +2076,19 @@ class MainActivity : Activity(), wa.Events {
             StatusKirim.PERLU_DICEK -> longArrayOf(0, 120)
         }
         getar(pola)
+        if (status != StatusKirim.GAGAL) {
+            val terbaru = daftarStatus().firstOrNull()
+            if (terbaru != null && (info.parent as? LinearLayout)?.findViewWithTag<View>("hapusStatus") == null) {
+                val parent = info.parent as? LinearLayout
+                if (parent != null) {
+                    val b = KButton(this, Gaya.BAHAYA, null).apply {
+                        text = "Hapus status ini"; tag = "hapusStatus"
+                        setOnClickListener { hapusStatus(terbaru.first, terbaru.third.second) { tampilTab(); parent.removeView(this) } }
+                    }
+                    parent.addView(b, parent.indexOfChild(info) + 1, lp(-1, d(64)))
+                }
+            }
+        }
     }
 
     @Suppress("DEPRECATION")

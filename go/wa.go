@@ -3,6 +3,7 @@ package wa
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -30,6 +31,8 @@ var (
 	ev  Events
 	mu  sync.Mutex
 	bg  = context.Background()
+	// dirData adalah folder data aplikasi; riwayat status disimpan di sini supaya tetap ada setelah aplikasi ditutup.
+	dirData string
 )
 
 // Start aman dipanggil berulang: bila klien sudah ada, ia tidak dibuat ulang dan sambungan tidak diputus.
@@ -37,6 +40,7 @@ func Start(dir string, e Events) error {
 	mu.Lock()
 	defer mu.Unlock()
 	ev = e
+	dirData = dir
 	if cli != nil {
 		if cli.Store.ID != nil {
 			if !cli.IsConnected() {
@@ -262,6 +266,7 @@ func Send(path string, thumb []byte, caption string, video bool, w, h, secs int3
 	}); err != nil {
 		return 0, err
 	}
+	catatKirim(id, video, penerima)
 	lapor(95, "Diterima server WhatsApp...")
 	return jumlah, nil
 }
@@ -427,4 +432,159 @@ func DiHPSendiri() bool {
 	rmu.Lock()
 	defer rmu.Unlock()
 	return rSendiri
+}
+
+// ---------------------------------------------------------------------------
+// Riwayat status terkirim dan penarikan (hapus).
+//
+// Menghapus status berarti mengirim pesan REVOKE ke status@broadcast dengan daftar penerima yang
+// SAMA seperti saat mengirim. Karena itu daftar penerima disimpan bersama ID pesan. Status WhatsApp
+// hanya hidup 24 jam, jadi catatan yang lebih tua dibuang.
+
+type catatanStatus struct {
+	ID       string   `json:"id"`
+	Waktu    int64    `json:"waktu"`
+	Video    bool     `json:"video"`
+	Penerima []string `json:"penerima"`
+}
+
+var smu sync.Mutex
+
+const umurStatus = 25 * 3600
+
+func berkasRiwayat() string { return dirData + "/status_terkirim.json" }
+
+// muatRiwayat harus dipanggil dengan smu terkunci.
+func muatRiwayat() []catatanStatus {
+	if dirData == "" {
+		return nil
+	}
+	b, err := os.ReadFile(berkasRiwayat())
+	if err != nil {
+		return nil
+	}
+	var semua []catatanStatus
+	if json.Unmarshal(b, &semua) != nil {
+		return nil
+	}
+	sekarang := time.Now().Unix()
+	hasil := make([]catatanStatus, 0, len(semua))
+	for _, c := range semua {
+		if sekarang-c.Waktu < umurStatus {
+			hasil = append(hasil, c)
+		}
+	}
+	return hasil
+}
+
+// simpanRiwayat harus dipanggil dengan smu terkunci. Ditulis ke berkas sementara lalu diganti
+// agar riwayat tidak rusak bila aplikasi dimatikan di tengah penulisan.
+func simpanRiwayat(r []catatanStatus) {
+	if dirData == "" {
+		return
+	}
+	b, err := json.Marshal(r)
+	if err != nil {
+		return
+	}
+	tmp := berkasRiwayat() + ".tmp"
+	if os.WriteFile(tmp, b, 0o600) == nil {
+		_ = os.Rename(tmp, berkasRiwayat())
+	}
+}
+
+func catatKirim(id types.MessageID, video bool, penerima []types.JID) {
+	smu.Lock()
+	defer smu.Unlock()
+	ps := make([]string, 0, len(penerima))
+	for _, p := range penerima {
+		ps = append(ps, p.String())
+	}
+	r := append(muatRiwayat(), catatanStatus{ID: string(id), Waktu: time.Now().Unix(), Video: video, Penerima: ps})
+	if len(r) > 30 {
+		r = r[len(r)-30:]
+	}
+	simpanRiwayat(r)
+}
+
+// Riwayat mengembalikan JSON daftar status yang masih bisa dihapus: [{"id","waktu","video","n"}].
+func Riwayat() string {
+	smu.Lock()
+	defer smu.Unlock()
+	type ringkas struct {
+		ID    string `json:"id"`
+		Waktu int64  `json:"waktu"`
+		Video bool   `json:"video"`
+		N     int    `json:"n"`
+	}
+	r := muatRiwayat()
+	out := make([]ringkas, 0, len(r))
+	for i := len(r) - 1; i >= 0; i-- {
+		out = append(out, ringkas{ID: r[i].ID, Waktu: r[i].Waktu, Video: r[i].Video, N: len(r[i].Penerima)})
+	}
+	b, err := json.Marshal(out)
+	if err != nil {
+		return "[]"
+	}
+	return string(b)
+}
+
+// Hapus menarik status dari semua penerima. Mengembalikan jumlah penerima yang dituju.
+// Hasil sukses berarti server WhatsApp menerima perintah hapus; Pixora tidak dapat melihat HP penerima.
+func Hapus(id string) (int32, error) {
+	mu.Lock()
+	c := cli
+	mu.Unlock()
+	if c == nil || c.Store.ID == nil {
+		return 0, errors.New("WhatsApp belum tersambung")
+	}
+	smu.Lock()
+	var cat *catatanStatus
+	for _, x := range muatRiwayat() {
+		if x.ID == id {
+			x := x
+			cat = &x
+			break
+		}
+	}
+	smu.Unlock()
+	if cat == nil {
+		return 0, errors.New("status tidak ada di riwayat Pixora atau sudah lewat 24 jam")
+	}
+	penerima := make([]types.JID, 0, len(cat.Penerima))
+	for _, s := range cat.Penerima {
+		if j, err := types.ParseJID(s); err == nil {
+			penerima = append(penerima, j)
+		}
+	}
+	if len(penerima) == 0 {
+		return 0, errors.New("daftar penerima status ini tidak tersimpan")
+	}
+	if !c.IsConnected() {
+		if err := c.Connect(); err != nil && !errors.Is(err, whatsmeow.ErrAlreadyConnected) {
+			return 0, err
+		}
+	}
+	for i := 0; i < 24 && !c.IsLoggedIn(); i++ {
+		time.Sleep(500 * time.Millisecond)
+	}
+	if !c.IsLoggedIn() {
+		return 0, errors.New("WhatsApp belum tersambung")
+	}
+	ctx, cancel := context.WithTimeout(bg, 90*time.Second)
+	defer cancel()
+	revoke := c.BuildRevoke(types.StatusBroadcastJID, types.EmptyJID, types.MessageID(cat.ID))
+	if _, err := c.SendMessage(ctx, types.StatusBroadcastJID, revoke, whatsmeow.SendRequestExtra{StatusJidList: penerima}); err != nil {
+		return 0, err
+	}
+	smu.Lock()
+	sisa := make([]catatanStatus, 0)
+	for _, x := range muatRiwayat() {
+		if x.ID != id {
+			sisa = append(sisa, x)
+		}
+	}
+	simpanRiwayat(sisa)
+	smu.Unlock()
+	return int32(len(penerima)), nil
 }

@@ -2,6 +2,7 @@ package id.jernih
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -81,5 +82,41 @@ class PerencanaTest {
                 efekNetral = true, audioAsli = true, klipUtuh = true
             )
         )
+    }
+
+    private fun sumberBagus() = Perencana.Sumber(
+        mimeKontainer = "video/mp4", mimeVideo = "video/avc", mimeAudio = "audio/mp4a-latm",
+        lebar = 1080, tinggi = 1920, fps = 30f, durasiS = 30.0, ukuranByte = 20L * 1024L * 1024L
+    )
+
+    @Test
+    fun resolusiDanFpsAsliTetapBolehDikirimApaAdanya() {
+        assertTrue(
+            Perencana.bolehPertahankanAsli(
+                sumberBagus(), 32, Perencana.RES_ASLI, Perencana.FPS_ASLI,
+                efekNetral = true, audioAsli = true, klipUtuh = true
+            )
+        )
+    }
+
+    @Test
+    fun alasanMenjelaskanKenapaVideoDiEncodeUlang() {
+        val hevc = Perencana.Sumber("video/mp4", "video/hevc", "audio/mp4a-latm", 1080, 1920, 30f, 30.0, 20L * 1024L * 1024L)
+        val a = Perencana.alasanTidakLangsung(hevc, 32, Perencana.RES_ASLI, Perencana.FPS_ASLI, true, true, true)
+        assertTrue(a != null && a.contains("HEVC"))
+        val besar = Perencana.Sumber("video/mp4", "video/avc", "audio/mp4a-latm", 1080, 1920, 30f, 30.0, 40L * 1024L * 1024L)
+        val b = Perencana.alasanTidakLangsung(besar, 32, Perencana.RES_ASLI, Perencana.FPS_ASLI, true, true, true)
+        assertTrue(b != null && b.contains("melebihi batas"))
+        val efek = Perencana.alasanTidakLangsung(sumberBagus(), 32, Perencana.RES_ASLI, Perencana.FPS_ASLI, false, true, true)
+        assertTrue(efek != null && efek.contains("efek"))
+        assertNull(Perencana.alasanTidakLangsung(sumberBagus(), 32, Perencana.RES_ASLI, Perencana.FPS_ASLI, true, true, true))
+    }
+
+    @Test
+    fun modeResolusiAsliTidakMemperbesarDanDibatasi1080p() {
+        val m = Perencana.Masukan(2160, 3840, 30f, 20.0, 0, Perencana.RES_ASLI, Perencana.FPS_ASLI, true)
+        assertEquals(1080, Perencana.rencanakan(m).resolusi)
+        val kecil = Perencana.Masukan(720, 1280, 30f, 20.0, 0, Perencana.RES_ASLI, Perencana.FPS_ASLI, true)
+        assertEquals(720, Perencana.rencanakan(kecil).resolusi)
     }
 }

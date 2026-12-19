@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regresi statis untuk jalur encoder dan fallback Pixora 3.9.1."""
+"""Regresi statis untuk jalur encoder dan fallback Pixora 3.10.0."""
 from pathlib import Path
 
 root = Path(__file__).resolve().parents[2]
@@ -67,4 +67,11 @@ assert 'button("Kirim ke Status"' in main, "editor harus punya tombol Kirim ke S
 assert "private fun simpanKeGaleri" in main, "hasil harus bisa disimpan ke galeri"
 assert "else terapkanFoto()" in main and "if (lanjutKirim) kirimDialog()" in main, "kirim harus otomatis memproses dulu"
 
+# Hapus status: jembatan Go dan UI wajib ada, dan penarikan memakai daftar penerima yang sama dengan pengiriman.
+wa = (root / "go/wa.go").read_text(encoding="utf-8")
+assert "func Hapus(id string)" in wa and "func Riwayat()" in wa, "Go harus punya Hapus dan Riwayat"
+assert "BuildRevoke(types.StatusBroadcastJID" in wa and "StatusJidList: penerima" in wa, "revoke harus ke status@broadcast dengan penerima yang sama"
+assert "catatKirim(id, video, penerima)" in wa, "status terkirim harus dicatat agar bisa dihapus"
+assert "private fun statusScreen" in main and "Wa.hapus(" in main, "UI harus bisa menghapus status"
+assert "terapkanKualitasAsli" in main, "harus ada tombol Pertahankan kualitas asli"
 print("PASS: encoder strategy, codec diagnostics, clip bounds, UI palette, and fallback shader regression")

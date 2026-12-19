@@ -213,7 +213,7 @@ class KTombolIkon(ctx: Context, private val ikon: Ikon, private val warna: Int =
 
 // ---------------------------------------------------------------- tombol
 
-enum class Gaya { UTAMA, KACA, HANTU }
+enum class Gaya { UTAMA, KACA, BAHAYA, HANTU }
 
 class KButton(ctx: Context, var gaya: Gaya = Gaya.UTAMA, var ikon: Ikon? = null) : View(ctx) {
     var text: CharSequence = ""
@@ -265,19 +265,19 @@ class KButton(ctx: Context, var gaya: Gaya = Gaya.UTAMA, var ikon: Ikon? = null)
                 c.drawRoundRect(rect, rr, rr, cat)
                 cat.shader = null
             }
-            Gaya.KACA -> {
+            Gaya.KACA, Gaya.BAHAYA -> {
                 cat.style = Paint.Style.FILL; cat.color = Color.WHITE; if (!isEnabled) cat.alpha = 120
                 c.drawRoundRect(rect, rr, rr, cat)
-                cat.style = Paint.Style.STROKE; cat.strokeWidth = ctx().dp(1.2f); cat.color = Tema.alpha(Tema.aksen, if (isEnabled) 0.28f else 0.12f); c.drawRoundRect(rect, rr, rr, cat)
+                cat.style = Paint.Style.STROKE; cat.strokeWidth = ctx().dp(1.2f); cat.color = Tema.alpha(if (gaya == Gaya.BAHAYA) Tema.rendah else Tema.aksen, if (isEnabled) 0.40f else 0.15f); c.drawRoundRect(rect, rr, rr, cat)
             }
             Gaya.HANTU -> {}
         }
         if (tekan > 0f) {
             cat.style = Paint.Style.FILL; cat.shader = null
-            cat.color = if (gaya == Gaya.UTAMA) Color.argb((46 * tekan).toInt(), 6, 30, 90) else Tema.alpha(Tema.aksen, 0.10f * tekan)
+            cat.color = if (gaya == Gaya.UTAMA) Color.argb((46 * tekan).toInt(), 6, 30, 90) else Tema.alpha(if (gaya == Gaya.BAHAYA) Tema.rendah else Tema.aksen, 0.10f * tekan)
             c.drawRoundRect(rect, rr, rr, cat)
         }
-        huruf.color = if (gaya == Gaya.UTAMA) Color.WHITE else if (gaya == Gaya.HANTU) Tema.aksen else Tema.aksen
+        huruf.color = if (gaya == Gaya.UTAMA) Color.WHITE else if (gaya == Gaya.BAHAYA) Tema.rendah else Tema.aksen
         if (!isEnabled) huruf.alpha = 130 else huruf.alpha = 255
         // Teks tidak boleh terpotong: kecilkan huruf sampai 12dp, tanggalkan ikon bila masih sempit, baru potong.
         var ik = ikon

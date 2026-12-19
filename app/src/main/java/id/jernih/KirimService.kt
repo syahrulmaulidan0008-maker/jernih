@@ -207,7 +207,11 @@ class KirimService : Service() {
             val jumlah: Int
             try {
                 jumlah = Wa.send(f.absolutePath, t.toByteArray(), cap, video, w, h, secs, prog)
-            } finally { berjalan[0] = false; poller.interrupt() }
+            } finally {
+                berjalan[0] = false; poller.interrupt()
+                // Go sudah membaca seluruh berkas ke memori; salinan unggahan tidak perlu tersisa di HP.
+                try { f.delete() } catch (_: Throwable) {}
+            }
             // SendMessage yang berhasil hanya membuktikan server menerima permintaan.
             // Tanda terima bisa datang belakangan atau tidak tersedia; ketiadaannya
             // tidak boleh langsung dilabeli sebagai kegagalan pengiriman.
