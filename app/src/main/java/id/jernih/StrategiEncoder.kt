@@ -19,11 +19,13 @@ internal object StrategiEncoder {
 
     private val profil = listOf(
         Profil(0, null, null, Jalur.DEFAULT, ModeBitrate.VBR, true),
-        // Fallback tidak memaksakan bitrate buatan rencana; gunakan default codec terpilih.
-        Profil(1, 480, 30, Jalur.SOFTWARE_SAJA, ModeBitrate.VBR, false),
-        Profil(2, 360, 30, Jalur.SOFTWARE_SAJA, ModeBitrate.CBR, false),
-        Profil(3, 360, 30, Jalur.DEFAULT, ModeBitrate.CBR, false),
-        Profil(4, 360, 30, Jalur.DEFAULT, ModeBitrate.VBR, false)
+        // Fallback tetap memakai bitrate rencana dan resolusi 720p supaya video tidak jatuh ke 360p
+        // yang membuat hasil pucat dan hanya sekitar 1 MB. Hanya jalur encoder dan mode bitrate yang berganti.
+        Profil(1, 720, 30, Jalur.SOFTWARE_SAJA, ModeBitrate.VBR, true),
+        Profil(2, 720, 30, Jalur.SOFTWARE_SAJA, ModeBitrate.CBR, true),
+        Profil(3, 720, 30, Jalur.DEFAULT, ModeBitrate.CBR, true),
+        // Upaya terakhir: bitrate bawaan codec (beberapa encoder vendor menolak bitrate kustom).
+        Profil(4, 480, 30, Jalur.DEFAULT, ModeBitrate.VBR, false)
     )
 
     fun untukTahap(tahap: Int): Profil? = profil.getOrNull(tahap)
@@ -32,7 +34,12 @@ internal object StrategiEncoder {
     fun modeResolusiEfektif(profil: Profil, sisiSumber: Int): Int =
         profil.batasSisiPendek?.let { batas ->
             if (sisiSumber > batas) {
-                if (batas >= 480) Perencana.RES_480 else Perencana.RES_360
+                when {
+                    batas >= 1080 -> Perencana.RES_1080
+                    batas >= 720 -> Perencana.RES_720
+                    batas >= 480 -> Perencana.RES_480
+                    else -> Perencana.RES_360
+                }
             } else Perencana.RES_OTOMATIS
         } ?: Perencana.RES_OTOMATIS
 

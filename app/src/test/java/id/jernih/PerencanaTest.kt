@@ -166,4 +166,13 @@ class PerencanaTest {
         val bps = Perencana.bpsSumber(s)
         assertTrue(bps > 19_800_000 && bps < 20_000_000)
     }
+
+    @Test
+    fun lantaiSumberDiskalakanBilaResolusiTurun() {
+        // Sumber 4K 50 Mbps diturunkan ke 720p: lantai tidak boleh memaksa 30 Mbps pada 720p.
+        val r = Perencana.rencanakan(Perencana.Masukan(
+            2160, 3840, 30f, 20.0, 0, Perencana.RES_720, Perencana.FPS_OTOMATIS, true,
+            bpsSumber = 50_000_000.0, efekAktif = false))
+        assertTrue("bitrate ${r.bitrate}", r.bitrate < 12_000_000)
+    }
 }

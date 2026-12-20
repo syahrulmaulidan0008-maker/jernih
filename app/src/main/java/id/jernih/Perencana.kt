@@ -172,7 +172,9 @@ object Perencana {
         val dasarFps = dasar * faktorFps * m.koreksi
         // Tanpa batas ukuran: hasil tidak boleh lebih rendah dari video sumber (dikali 1,3 bila ada penajam).
         // Batas atasnya BPP_MAKS dan BPS_MAKS di rencanakan(), jadi file tidak menggembung tanpa manfaat.
-        val lantaiSumber = if (m.bpsSumber > 0.0) m.bpsSumber * (if (m.efekAktif) FAKTOR_EFEK else 1.0) else 0.0
+        val (cw, ch) = ukuran(m, sisiTarget, false)
+        val rasioPiksel = min(1.0, cw.toDouble() * ch / max(1.0, m.lebar.toDouble() * m.tinggi))
+        val lantaiSumber = if (m.bpsSumber > 0.0) m.bpsSumber * (if (m.efekAktif) FAKTOR_EFEK else 1.0) * rasioPiksel else 0.0
         return max(dasarFps, lantaiSumber).coerceIn(BPS_MIN.toDouble(), BPS_MAKS.toDouble())
     }
 
@@ -281,7 +283,7 @@ object Perencana {
         // Plafon 0,20 bpp, kecuali tanpa batas ukuran dan sumber sendiri sudah lebih tinggi:
         // lantai sumber menang (tetap dibatasi BPS_MAKS) supaya hasil tidak lebih rendah dari asli.
         val lantaiSumber = if (m.batasMb <= 0 && m.bpsSumber > 0.0)
-            min(m.bpsSumber * (if (m.efekAktif) FAKTOR_EFEK else 1.0), BPS_MAKS.toDouble()) else 0.0
+            min(m.bpsSumber * (if (m.efekAktif) FAKTOR_EFEK else 1.0) * min(1.0, w.toDouble() * h / max(1.0, m.lebar.toDouble() * m.tinggi)), BPS_MAKS.toDouble()) else 0.0
         val plafon = max(w.toDouble() * h * fps * BPP_MAKS, lantaiSumber)
         val bps = min(anggaranBps(m, sisi, fps), plafon).coerceAtLeast(BPS_MIN.toDouble())
         val bpp = (bps / (w.toDouble() * h * fps)).toFloat()

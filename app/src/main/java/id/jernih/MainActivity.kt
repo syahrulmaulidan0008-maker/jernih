@@ -1666,7 +1666,7 @@ class MainActivity : Activity(), wa.Events {
                 StrategiEncoder.ModeBitrate.CBR -> "CBR"
             }
             val fpsTeks = profil.batasFps?.let { "maks. ${it} fps" } ?: "FPS sumber"
-            note("Mencoba kompatibilitas $resolusiTeks / $fpsTeks, $modeTeks ($bitrateTeks). Pilihan asli tidak diubah.")
+            note("Encoder utama gagal. Mencoba $resolusiTeks / $fpsTeks, $modeTeks ($bitrateTeks)" + (if (profil.gunakanBitrateRencana) ", bitrate tetap sesuai rencana." else ", bitrate bawaan codec (kualitas bisa turun)."))
             faktorBr = 1.0
             exportVideo(
                 startUs, lenMs, pratinjau, ulang, tahapBerikut,
@@ -1793,7 +1793,8 @@ class MainActivity : Activity(), wa.Events {
                                         " Asli ${"%.1f".format(bpsAsli / 1e6)} Mbps, hasil ${"%.1f".format(bpsHasil / 1e6)} Mbps" +
                                             (if (rendah) " (PERHATIAN: lebih rendah dari asli)." else " (tidak lebih rendah dari asli).")
                                     } else ""
-                                    note("Video siap: ${rp.ringkas}.$banding" + if (rp.peringatan.isNotEmpty()) " Catatan: ${rp.peringatan.joinToString("; ")}." else " Semua pemeriksaan lolos.")
+                                    val infoCadangan = if (tahapCadangan > 0) " Encoder utama gagal di HP ini, jadi hasil memakai ${rc.resolusi}p (tahap $tahapCadangan)." else ""
+                                    note("Video siap: ${rp.ringkas}.$banding$infoCadangan" + if (rp.peringatan.isNotEmpty()) " Catatan: ${rp.peringatan.joinToString("; ")}." else " Semua pemeriksaan lolos.")
                                     if (lanjutKirim) kirimDialog() else if (lanjutSimpan) simpanKeGaleri()
                                 }
                             }

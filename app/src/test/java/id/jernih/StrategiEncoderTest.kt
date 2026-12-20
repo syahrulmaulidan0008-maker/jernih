@@ -25,19 +25,26 @@ class StrategiEncoderTest {
     @Test
     fun fallbackTidakMengubahPilihanResolusiDanFpsPengguna() {
         val fallback = StrategiEncoder.untukTahap(1)!!
-        assertEquals(Perencana.RES_480, StrategiEncoder.modeResolusiEfektif(fallback, 720))
-        assertEquals(Perencana.RES_OTOMATIS, StrategiEncoder.modeResolusiEfektif(fallback, 360))
+        assertEquals(Perencana.RES_720, StrategiEncoder.modeResolusiEfektif(fallback, 1080))
+        assertEquals(Perencana.RES_OTOMATIS, StrategiEncoder.modeResolusiEfektif(fallback, 720))
+        assertEquals(Perencana.RES_OTOMATIS, StrategiEncoder.modeResolusiEfektif(fallback, 480))
         assertEquals(Perencana.FPS_30, StrategiEncoder.modeFpsEfektif(fallback, Perencana.FPS_ASLI))
         assertEquals(Perencana.FPS_ASLI, StrategiEncoder.modeFpsEfektif(StrategiEncoder.untukTahap(0)!!, Perencana.FPS_ASLI))
     }
 
     @Test
-    fun bitrateKustomHanyaDipakaiPadaProfilUtama() {
+    fun bitrateRencanaDipakaiSampaiTahapTiga() {
         assertTrue(StrategiEncoder.untukTahap(0)!!.gunakanBitrateRencana)
-        assertEquals(false, StrategiEncoder.untukTahap(1)!!.gunakanBitrateRencana)
-        assertEquals(false, StrategiEncoder.untukTahap(2)!!.gunakanBitrateRencana)
-        assertEquals(false, StrategiEncoder.untukTahap(3)!!.gunakanBitrateRencana)
+        assertEquals(true, StrategiEncoder.untukTahap(1)!!.gunakanBitrateRencana)
+        assertEquals(true, StrategiEncoder.untukTahap(2)!!.gunakanBitrateRencana)
+        assertEquals(true, StrategiEncoder.untukTahap(3)!!.gunakanBitrateRencana)
         assertEquals(false, StrategiEncoder.untukTahap(4)!!.gunakanBitrateRencana)
+    }
+
+    @Test
+    fun fallbackTidakJatuhKeResolusiRendahSebelumTahapTerakhir() {
+        for (t in 1..3) assertEquals(720, StrategiEncoder.untukTahap(t)!!.batasSisiPendek)
+        assertEquals(480, StrategiEncoder.untukTahap(4)!!.batasSisiPendek)
     }
 
     @Test
