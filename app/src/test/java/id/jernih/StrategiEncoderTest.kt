@@ -53,4 +53,41 @@ class StrategiEncoderTest {
         assertNull(StrategiEncoder.untukTahap(-1))
         assertNull(StrategiEncoder.untukTahap(5))
     }
+
+    @Test
+    fun modeMaksimalTidakPernahMembatasiResolusiAtauFps() {
+        for (t in 0..3) {
+            val p = StrategiEncoder.untukTahap(t, maksimal = true)!!
+            assertEquals(null, p.batasSisiPendek)
+            assertEquals(null, p.batasFps)
+            assertTrue(p.gunakanBitrateRencana)
+            assertEquals(Perencana.FPS_ASLI, StrategiEncoder.modeFpsEfektif(p, Perencana.FPS_ASLI))
+        }
+    }
+
+    @Test
+    fun modeMaksimalUrutanJalurDanBerakhirDiTahapTiga() {
+        assertEquals(StrategiEncoder.Jalur.DEFAULT, StrategiEncoder.untukTahap(0, true)!!.jalur)
+        assertEquals(StrategiEncoder.Jalur.SOFTWARE_SAJA, StrategiEncoder.untukTahap(1, true)!!.jalur)
+        assertEquals(StrategiEncoder.Jalur.SOFTWARE_SAJA, StrategiEncoder.untukTahap(2, true)!!.jalur)
+        assertEquals(StrategiEncoder.Jalur.DEFAULT, StrategiEncoder.untukTahap(3, true)!!.jalur)
+        assertEquals(StrategiEncoder.ModeBitrate.CBR, StrategiEncoder.untukTahap(2, true)!!.modeBitrate)
+        // Tahap 4 bukan profil encoder: pemanggil menyalin video asli.
+        assertNull(StrategiEncoder.untukTahap(4, true))
+    }
+
+    @Test
+    fun hanyaTahapTerakhirMaksimalTanpaShader() {
+        assertEquals(false, StrategiEncoder.untukTahap(0, true)!!.tanpaShader)
+        assertEquals(false, StrategiEncoder.untukTahap(1, true)!!.tanpaShader)
+        assertEquals(false, StrategiEncoder.untukTahap(2, true)!!.tanpaShader)
+        assertEquals(true, StrategiEncoder.untukTahap(3, true)!!.tanpaShader)
+    }
+
+    @Test
+    fun modeStandarTidakBerubah() {
+        assertEquals(1080, StrategiEncoder.untukTahap(1)!!.batasSisiPendek)
+        assertEquals(480, StrategiEncoder.untukTahap(4)!!.batasSisiPendek)
+        assertNull(StrategiEncoder.untukTahap(5))
+    }
 }

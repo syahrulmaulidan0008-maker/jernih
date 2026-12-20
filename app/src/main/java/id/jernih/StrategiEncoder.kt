@@ -14,7 +14,9 @@ internal object StrategiEncoder {
         val batasFps: Int?,
         val jalur: Jalur,
         val modeBitrate: ModeBitrate,
-        val gunakanBitrateRencana: Boolean
+        val gunakanBitrateRencana: Boolean,
+        /** True bila tahap ini memakai efek bawaan Media3 saja, tanpa shader kustom Pixora (hanya dipakai mode Maksimal). */
+        val tanpaShader: Boolean = false
     )
 
     private val profil = listOf(
@@ -28,7 +30,20 @@ internal object StrategiEncoder {
         Profil(4, 480, 30, Jalur.DEFAULT, ModeBitrate.VBR, false)
     )
 
-    fun untukTahap(tahap: Int): Profil? = profil.getOrNull(tahap)
+    /**
+     * Mode Maksimal: fps dan resolusi sumber TIDAK pernah diturunkan. Hanya jalur encoder yang berganti:
+     * hardware VBR, software VBR, software CBR, lalu hardware VBR tanpa shader Pixora.
+     * Setelah tahap 3 gagal, pemanggil menyalin video asli apa adanya (tahap 4, bukan profil encoder).
+     */
+    private val profilMaksimal = listOf(
+        Profil(0, null, null, Jalur.DEFAULT, ModeBitrate.VBR, true),
+        Profil(1, null, null, Jalur.SOFTWARE_SAJA, ModeBitrate.VBR, true),
+        Profil(2, null, null, Jalur.SOFTWARE_SAJA, ModeBitrate.CBR, true),
+        Profil(3, null, null, Jalur.DEFAULT, ModeBitrate.VBR, true, tanpaShader = true)
+    )
+
+    fun untukTahap(tahap: Int, maksimal: Boolean = false): Profil? =
+        (if (maksimal) profilMaksimal else profil).getOrNull(tahap)
 
     /** Fallback hanya menurunkan sisi pendek; sumber yang lebih kecil tidak pernah di-upscale. */
     fun modeResolusiEfektif(profil: Profil, sisiSumber: Int): Int =

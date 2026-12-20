@@ -34,22 +34,31 @@ assert "Profil(1, 1080, 30, Jalur.DEFAULT" in strategy
 assert "Profil(2, 720, 30, Jalur.SOFTWARE_SAJA" in strategy
 assert "Profil(3, 720, 30, Jalur.SOFTWARE_SAJA" in strategy
 assert "Profil(4, 480, 30, Jalur.DEFAULT" in strategy
-assert "StrategiEncoder.untukTahap(tahapBerikut)" in main
+assert "StrategiEncoder.untukTahap(tahapBerikut, maksimal)" in main
 assert "tahapCadangan < 4" in main
 
 # Fallback tidak mengulang shader GPU kustom dan tidak mengubah pilihan global pengguna.
-assert "if (!cadangan)" in main
+assert "if (!tanpaShader)" in main
+assert "val tanpaShader = if (maksimal) strategi.tanpaShader else cadangan" in main
 assert "fx.add(DeblokEffect(kuatDeblok(atur)))" in main
 assert "fx.add(SkalaEffect(rc.resolusi, true))" in main
 assert "fx.add(efek(atur, rc.kekuatan))" in main
 assert "Presentation.createForWidthAndHeight(" in main
-assert "modeResEfektif = if (cadangan)" in main
+assert "val modeResEfektif = if (maksimal) Perencana.RES_ASLI else if (cadangan) {" in main
 assert "resIdx = Perencana.RES_480" not in main
 assert "resIdx = Perencana.RES_360" not in main
 assert "fpsIdx = Perencana.FPS_30" not in main
 fallback = main.split("} else {\n            // Jalur kompatibilitas hanya menggunakan efek bawaan Media3", 1)[1].split("\n        }\n        val main =", 1)[0]
 for forbidden in ("DeblokEffect(", "SkalaEffect(", "efek(atur"):
     assert forbidden not in fallback, f"fallback masih memuat efek kustom: {forbidden}"
+
+# Mode Maksimal: tidak pernah menurunkan resolusi/fps, berakhir dengan salinan video asli.
+assert "private fun resAktif() = if (maksimal) Perencana.RES_ASLI else resIdx" in main
+assert "private fun fpsAktif() = if (maksimal) Perencana.FPS_ASLI else fpsIdx" in main
+assert "salinDarurat = true" in main and "profil == null && maksimal && !pratinjau" in main
+assert "private val profilMaksimal = listOf(" in strategy
+for t in range(4):
+    assert f"Profil({t}, null, null, Jalur." in strategy.split("profilMaksimal")[1], t
 
 # Rentang preview harus dipotong ke durasi dan tidak membuat segmen 1ms di akhir video.
 assert "RentangKlip.hitung(startUs, lenMs, durUs)" in main
