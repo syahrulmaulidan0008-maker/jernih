@@ -65,7 +65,7 @@ object Periksa {
         } finally {
             try { retriever.release() } catch (_: Exception) {}
         }
-        if (fps > 60.5f) warn.add("Frame rate ${"%.0f".format(fps)} fps tinggi; pilih Seimbang atau 30 fps bila pemutaran di HP penerima tersendat")
+        if (fps > 60.5f) warn.add("Frame rate ${"%.0f".format(fps)} fps tinggi; pilih Otomatis atau 30 fps bila pemutaran di HP penerima tersendat")
         if (!Faststart.moovDiDepan(f)) warn.add("Data pemutaran belum di depan file")
         if (durMs > 0 && w > 0 && h > 0 && fps > 0f) {
             val bps = f.length() * 8.0 / (durMs / 1000.0)

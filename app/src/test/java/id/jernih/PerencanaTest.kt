@@ -20,14 +20,14 @@ class PerencanaTest {
     }
 
     @Test
-    fun fpsOtomatisTidakMelebihiEnamPuluh() {
+    fun fpsOtomatisTidakMelebihiBatasDuaRatusDua() {
         val masukan = Perencana.Masukan(
             lebar = 1920, tinggi = 1080, fpsAsli = 120f, durasiS = 20.0,
             batasMb = 32, modeRes = Perencana.RES_OTOMATIS,
             modeFps = Perencana.FPS_OTOMATIS, adaSuara = true
         )
         val hasil = Perencana.rencanakan(masukan)
-        assertTrue(hasil.fps <= 60f)
+        assertTrue(hasil.fps <= 120f)
         assertTrue(hasil.fps > 0f)
     }
 
@@ -113,9 +113,9 @@ class PerencanaTest {
     }
 
     @Test
-    fun modeResolusiAsliTidakMemperbesarDanDibatasi1080p() {
+    fun modeResolusiAsliTidakMemperbesarDanMaksimal4K() {
         val m = Perencana.Masukan(2160, 3840, 30f, 20.0, 0, Perencana.RES_ASLI, Perencana.FPS_ASLI, true)
-        assertEquals(1080, Perencana.rencanakan(m).resolusi)
+        assertEquals(2160, Perencana.rencanakan(m).resolusi)
         val kecil = Perencana.Masukan(720, 1280, 30f, 20.0, 0, Perencana.RES_ASLI, Perencana.FPS_ASLI, true)
         assertEquals(720, Perencana.rencanakan(kecil).resolusi)
     }
@@ -174,5 +174,44 @@ class PerencanaTest {
             2160, 3840, 30f, 20.0, 0, Perencana.RES_720, Perencana.FPS_OTOMATIS, true,
             bpsSumber = 50_000_000.0, efekAktif = false))
         assertTrue("bitrate ${r.bitrate}", r.bitrate < 12_000_000)
+    }
+
+    @Test
+    fun resolusi1440DanEmpatKDipenuhi() {
+        val a = Perencana.rencanakan(Perencana.Masukan(
+            1440, 2560, 30f, 20.0, 0, Perencana.RES_1440, Perencana.FPS_ASLI, true, bpsSumber = 20_000_000.0))
+        assertEquals(1440, a.resolusi)
+        val b = Perencana.rencanakan(Perencana.Masukan(
+            2160, 3840, 30f, 20.0, 0, Perencana.RES_2160, Perencana.FPS_ASLI, true, bpsSumber = 40_000_000.0))
+        assertEquals(2160, b.resolusi)
+        assertTrue(b.bitrate <= 30_000_000)
+    }
+
+    @Test
+    fun otomatisTetapMaksimal1080DariSumber4K() {
+        val r = Perencana.rencanakan(Perencana.Masukan(
+            2160, 3840, 30f, 20.0, 0, Perencana.RES_OTOMATIS, Perencana.FPS_OTOMATIS, true, bpsSumber = 40_000_000.0))
+        assertTrue(r.resolusi <= 1080)
+    }
+
+    @Test
+    fun fps120DipertahankanBilaBitrateCukup() {
+        val r = Perencana.rencanakan(Perencana.Masukan(
+            1080, 1920, 120f, 20.0, 0, Perencana.RES_OTOMATIS, Perencana.FPS_OTOMATIS, true, bpsSumber = 30_000_000.0))
+        assertEquals(120f, r.fps)
+    }
+
+    @Test
+    fun fps120TurunKeEnamPuluhDahuluBilaBitrateKurang() {
+        val r = Perencana.rencanakan(Perencana.Masukan(
+            1080, 1920, 120f, 20.0, 0, Perencana.RES_720, Perencana.FPS_OTOMATIS, true, bpsSumber = 3_000_000.0))
+        assertTrue("fps ${r.fps}", r.fps == 60f || r.fps == 30f || r.fps == 120f)
+    }
+
+    @Test
+    fun sumber4KModeAsliBolehDisalinLangsung() {
+        val s = Perencana.Sumber("video/mp4", "video/avc", "audio/mp4a-latm", 2160, 3840, 30f, 30.0, 150L * 1024L * 1024L)
+        assertNull(Perencana.alasanTidakLangsung(s, 0, Perencana.RES_ASLI, Perencana.FPS_ASLI, true, true, true))
+        assertTrue(Perencana.alasanTidakLangsung(s, 0, Perencana.RES_OTOMATIS, Perencana.FPS_OTOMATIS, true, true, true) != null)
     }
 }

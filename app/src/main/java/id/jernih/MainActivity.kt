@@ -1274,9 +1274,9 @@ class MainActivity : Activity(), wa.Events {
                 ket.text = "Hasil $w x $h piksel. Asli ${o.width} x ${o.height}."
             }
         }
-        chips(if (isVideo) listOf("Otomatis", "720p", "1080p", "Asli") else listOf("Asli", "2x", "4x"),
-            if (isVideo && resIdx == Perencana.RES_ASLI) 3 else resIdx.coerceIn(0, 2), col) {
-            resIdx = if (isVideo && it == 3) Perencana.RES_ASLI else it; usang(); ukuran()
+        chips(if (isVideo) listOf("Otomatis", "720p", "1080p", "1440p", "4K", "Asli") else listOf("Asli", "2x", "4x"),
+            if (isVideo) when (resIdx) { Perencana.RES_ASLI -> 5; Perencana.RES_2160 -> 4; Perencana.RES_1440 -> 3; else -> resIdx.coerceIn(0, 2) } else resIdx.coerceIn(0, 2), col) {
+            resIdx = if (isVideo) when (it) { 3 -> Perencana.RES_1440; 4 -> Perencana.RES_2160; 5 -> Perencana.RES_ASLI; else -> it } else it; usang(); ukuran()
             if (isVideo && !sibuk) siapkanPemutar()
         }
         if (!isVideo) {
@@ -1300,7 +1300,7 @@ class MainActivity : Activity(), wa.Events {
             fun tipF() {
                 val asli = if (fpsAsli > 0f) "${"%.0f".format(fpsAsli)} fps" else "tidak terbaca"
                 tipFps.text = when (fpsIdx) {
-                    0 -> "Otomatis: pertahankan gerakan sumber sampai 60 fps; resolusi diturunkan lebih dahulu bila bitrate terbatas. Video asli: $asli."
+                    0 -> "Otomatis: pertahankan gerakan sumber sampai 120 fps; resolusi diturunkan lebih dahulu bila bitrate terbatas, lalu fps turun bertahap (120, 60, 30). Video asli: $asli."
                     1 -> "Memakai fps sumber ($asli) tanpa batas otomatis. File bisa lebih besar dan bitrate per frame bisa menipis."
                     else -> "30 fps. Pilihan untuk mengutamakan detail pada bitrate terbatas. Video asli: $asli."
                 }

@@ -37,8 +37,12 @@ object Perencana {
     const val RES_1080 = 2
     const val RES_480 = 3
     const val RES_360 = 4
-    /** Pertahankan resolusi sumber (dibatasi 1080p karena WhatsApp tidak menampilkan lebih dari itu). */
+    /** Pertahankan resolusi sumber sampai 4K (sisi pendek 2160). */
     const val RES_ASLI = 5
+    const val RES_1440 = 6
+    const val RES_2160 = 7
+    /** Batas frame rate mode Otomatis (90 dan 120 fps sumber dipertahankan bila bitrate cukup). */
+    const val FPS_MAKS_OTOMATIS = 120f
     const val FPS_OTOMATIS = 0
     const val FPS_ASLI = 1
     const val FPS_30 = 2
@@ -99,7 +103,7 @@ object Perencana {
         if (s.ukuranByte < 2048L || s.durasiS <= 0.0) return "metadata sumber tidak lengkap"
         if (s.durasiS > 60.5) return "durasi lebih dari 60 detik"
         if (s.fps < 20f || s.fps > 60.5f) return "frame rate di luar 20 sampai 60 fps"
-        if (min(s.lebar, s.tinggi) > 1080 || max(s.lebar, s.tinggi) > 1920) return "resolusi di atas 1080p"
+        if (modeRes != RES_ASLI && (min(s.lebar, s.tinggi) > 1080 || max(s.lebar, s.tinggi) > 1920)) return "resolusi di atas 1080p"
         if (batasMb > 0 && s.ukuranByte > batasMb.toLong() * 1024L * 1024L)
             return "ukuran asli ${"%.0f".format(s.ukuranByte / 1048576.0)} MB melebihi batas $batasMb MB"
         val ambang = if (s.fps > 30.5f) BPP_PERTAHANKAN_FPS else BPP_TARGET
@@ -164,6 +168,8 @@ object Perencana {
             return (video * m.koreksi).coerceIn(BPS_MIN.toDouble(), BPS_MAKS.toDouble())
         }
         val dasar = when {
+            sisiTarget >= 2000 -> 20_000_000.0
+            sisiTarget >= 1300 -> 12_000_000.0
             sisiTarget >= 1000 -> 8_000_000.0
             sisiTarget >= 700 -> 4_500_000.0
             else -> 2_500_000.0
@@ -184,13 +190,15 @@ object Perencana {
             FPS_ASLI -> asli
             FPS_30 -> min(asli, 30f)
             else -> {
-                // Mode otomatis menjaga 24/25/30/50/60 fps sumber. Untuk sumber di atas 60,
-                // 60 fps menjadi batas aman pemrosesan dan ukuran file.
-                val target = min(asli, 60f)
+                // Mode otomatis menjaga fps sumber sampai FPS_MAKS_OTOMATIS (120). Bila bit tidak cukup,
+                // turun bertahap: 120 ke 60, lalu 60 ke 30.
+                val target = min(asli, FPS_MAKS_OTOMATIS)
                 if (target <= 30.5f) target
                 else {
                     val bpp = bps(target) / (w.toDouble() * h * target)
-                    if (bpp >= BPP_PERTAHANKAN_FPS) target else 30f
+                    if (bpp >= BPP_PERTAHANKAN_FPS) target
+                    else if (target > 60.5f && bps(60f) / (w.toDouble() * h * 60f) >= BPP_PERTAHANKAN_FPS) 60f
+                    else 30f
                 }
             }
         }
@@ -242,7 +250,9 @@ object Perencana {
         when (m.modeRes) {
             RES_720 -> sisi = 720
             RES_1080 -> sisi = 1080
-            RES_ASLI -> sisi = min(pendek, 1080)
+            RES_ASLI -> sisi = min(pendek, 2160)
+            RES_1440 -> sisi = 1440
+            RES_2160 -> sisi = 2160
             RES_480 -> sisi = 480
             RES_360 -> sisi = 360
             else -> {
@@ -252,7 +262,7 @@ object Perencana {
                 val targetFps = when (m.modeFps) {
                     FPS_ASLI -> fpsAsli
                     FPS_30 -> min(fpsAsli, 30f)
-                    else -> min(fpsAsli, 60f)
+                    else -> min(fpsAsli, FPS_MAKS_OTOMATIS)
                 }
                 val ambang = if (targetFps > 30.5f) BPP_PERTAHANKAN_FPS else BPP_TARGET
                 var terpilih: Int? = null
@@ -262,15 +272,20 @@ object Perencana {
                     if (bpp >= ambang) { terpilih = k; break }
                 }
                 if (terpilih == null && m.modeFps == FPS_OTOMATIS && targetFps > 30.5f) {
-                    // Hanya bila ukuran minimum tak cukup, turunkan cadence ke 30 fps.
-                    for (k in kandidat) {
-                        val (cw, ch) = ukuran(m, k, bolehNaik = false)
-                        val bpp = anggaranBps(m, k, 30f) / (cw.toDouble() * ch * 30f)
-                        if (bpp >= BPP_TARGET) { terpilih = k; break }
+                    // Turunkan cadence bertahap: 60 fps dahulu (bila target di atas 60), lalu 30 fps.
+                    val tangga = if (targetFps > 60.5f) listOf(60f, 30f) else listOf(30f)
+                    for (f in tangga) {
+                        val ambangF = if (f > 30.5f) BPP_PERTAHANKAN_FPS else BPP_TARGET
+                        for (k in kandidat) {
+                            val (cw, ch) = ukuran(m, k, bolehNaik = false)
+                            val bpp = anggaranBps(m, k, f) / (cw.toDouble() * ch * f)
+                            if (bpp >= ambangF) { terpilih = k; fpsOtomatisTerpilih = f; break }
+                        }
+                        if (terpilih != null) break
                     }
                     // Bahkan bila 30 fps pun belum mencapai ambang, pilih resolusi terendah
-                    // dan beri tahu pengguna melalui saran kualitas. Jangan berpura-pura 60 fps aman.
-                    fpsOtomatisTerpilih = 30f
+                    // dan beri tahu pengguna melalui saran kualitas. Jangan berpura-pura fps tinggi aman.
+                    if (terpilih == null) fpsOtomatisTerpilih = 30f
                 }
                 sisi = terpilih ?: kandidat.last()
                 if (fpsOtomatisTerpilih == null && m.modeFps == FPS_OTOMATIS) fpsOtomatisTerpilih = targetFps
