@@ -34,6 +34,11 @@ jobs:
         with: { python-version: '3.12' }
       - name: Tes regresi sumber dan fallback
         run: python tools/uji/UjiFallbackFrame.py
+      - name: Pasang validator shader
+        continue-on-error: true
+        run: sudo apt-get update -q && sudo apt-get install -y -q glslang-tools
+      - name: Validasi shader GLSL
+        run: python3 tools/uji/UjiShader.py
       - name: Siapkan penandatanganan
         id: signing
         env:
@@ -88,16 +93,16 @@ jobs:
       - name: Simpan APK sebagai artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Pixora-3.16.1-apk-${{ github.run_number }}
+          name: Pixora-3.16.2-apk-${{ github.run_number }}
           path: hasil/*.apk
           if-no-files-found: error
           retention-days: 30
       - name: Unggah APK ke Release
         run: |
           if [ "${{ steps.signing.outputs.signed }}" = "true" ]; then
-            gh release create v${{ github.run_number }} hasil/*.apk -t "Pixora 3.16.1 - APK rilis" -n "APK Pixora 3.16.1 yang ditandatangani untuk distribusi."
+            gh release create v${{ github.run_number }} hasil/*.apk -t "Pixora 3.16.2 - APK rilis" -n "APK Pixora 3.16.2 yang ditandatangani untuk distribusi."
           else
-            gh release create uji-${{ github.run_number }} hasil/*.apk -t "Pixora 3.16.1 - APK uji" -n "APK debug ditandatangani debug key Android; untuk pengujian, bukan distribusi Play Store."
+            gh release create uji-${{ github.run_number }} hasil/*.apk -t "Pixora 3.16.2 - APK uji" -n "APK debug ditandatangani debug key Android; untuk pengujian, bukan distribusi Play Store."
           fi
         env:
           GH_TOKEN: ${{ github.token }}

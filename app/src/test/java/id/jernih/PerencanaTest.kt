@@ -214,4 +214,39 @@ class PerencanaTest {
         assertNull(Perencana.alasanTidakLangsung(s, 0, Perencana.RES_ASLI, Perencana.FPS_ASLI, true, true, true))
         assertTrue(Perencana.alasanTidakLangsung(s, 0, Perencana.RES_OTOMATIS, Perencana.FPS_OTOMATIS, true, true, true) != null)
     }
+
+    @Test
+    fun maksimalMengubahOtomatisMenjadiAsli() {
+        assertEquals(Perencana.RES_ASLI, Perencana.resolusiAktif(true, Perencana.RES_OTOMATIS))
+        assertEquals(Perencana.FPS_ASLI, Perencana.fpsAktif(true, Perencana.FPS_OTOMATIS))
+    }
+
+    @Test
+    fun maksimalMenghormatiPilihanManual() {
+        assertEquals(Perencana.RES_1080, Perencana.resolusiAktif(true, Perencana.RES_1080))
+        assertEquals(Perencana.RES_720, Perencana.resolusiAktif(true, Perencana.RES_720))
+        assertEquals(Perencana.FPS_30, Perencana.fpsAktif(true, Perencana.FPS_30))
+    }
+
+    @Test
+    fun modeStandarTidakMengubahPilihan() {
+        assertEquals(Perencana.RES_OTOMATIS, Perencana.resolusiAktif(false, Perencana.RES_OTOMATIS))
+        assertEquals(Perencana.FPS_OTOMATIS, Perencana.fpsAktif(false, Perencana.FPS_OTOMATIS))
+        assertEquals(Perencana.RES_1080, Perencana.resolusiAktif(false, Perencana.RES_1080))
+    }
+
+    @Test
+    fun video560pDibesarkanKe1080pSekitarSatuKoma93Kali() {
+        val r = Perencana.rencanakan(Perencana.Masukan(
+            560, 996, 30f, 10.0, 0, Perencana.RES_1080, Perencana.FPS_ASLI, true, bpsSumber = 2_000_000.0))
+        assertEquals(1080, r.resolusi)
+        assertEquals(30f, r.fps)
+    }
+
+    @Test
+    fun pembesaranDibatasiDuaKali() {
+        val r = Perencana.rencanakan(Perencana.Masukan(
+            360, 640, 30f, 10.0, 0, Perencana.RES_1080, Perencana.FPS_ASLI, true, bpsSumber = 1_000_000.0))
+        assertEquals(720, r.resolusi)
+    }
 }

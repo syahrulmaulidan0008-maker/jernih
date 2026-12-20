@@ -6,8 +6,8 @@ android {
         applicationId = "id.jernih"
         minSdk = 24
         targetSdk = 34
-        versionCode = 31
-        versionName = "3.16.1"
+        versionCode = 32
+        versionName = "3.16.2"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
     signingConfigs {

@@ -44,7 +44,7 @@ assert "fx.add(DeblokEffect(kuatDeblok(atur)))" in main
 assert "fx.add(SkalaEffect(rc.resolusi, true))" in main
 assert "fx.add(efek(atur, rc.kekuatan))" in main
 assert "Presentation.createForWidthAndHeight(" in main
-assert "val modeResEfektif = if (maksimal) Perencana.RES_ASLI else if (cadangan) {" in main
+assert "val modeResEfektif = if (maksimal) resAktif() else if (cadangan) {" in main
 assert "resIdx = Perencana.RES_480" not in main
 assert "resIdx = Perencana.RES_360" not in main
 assert "fpsIdx = Perencana.FPS_30" not in main
@@ -53,8 +53,8 @@ for forbidden in ("DeblokEffect(", "SkalaEffect(", "efek(atur"):
     assert forbidden not in fallback, f"fallback masih memuat efek kustom: {forbidden}"
 
 # Mode Maksimal: tidak pernah menurunkan resolusi/fps, berakhir dengan salinan video asli.
-assert "private fun resAktif() = if (maksimal) Perencana.RES_ASLI else resIdx" in main
-assert "private fun fpsAktif() = if (maksimal) Perencana.FPS_ASLI else fpsIdx" in main
+assert "private fun resAktif() = Perencana.resolusiAktif(maksimal, resIdx)" in main
+assert "private fun fpsAktif() = Perencana.fpsAktif(maksimal, fpsIdx)" in main
 assert "salinDarurat = true" in main and "profil == null && maksimal && !pratinjau" in main
 assert "private val profilMaksimal = listOf(" in strategy
 for t in range(4):
@@ -104,3 +104,10 @@ for nama in ("INSTAGRAM", "TIKTOK", "WHATSAPP", "UNDUH"):
 assert "private fun tentang()" in main and "private fun cekPembaruan" in main and "private fun bukaKontak" in main
 assert "else -> if (layar != 7) tentang() else return false" in main
 print("PASS: pembaruan dalam aplikasi, ikon kontak, dan layar Tentang")
+
+# Pembesar: bikubik + CAS, dan label arah resolusi.
+efek = (root / "app/src/main/java/id/jernih/JernihEffect.kt").read_text(encoding="utf-8")
+assert "vec3 bikubikTajam(vec2 p)" in efek and "gl_FragColor = vec4(bikubikTajam(p), 1.0);" in efek
+assert "const float PUNCAK_CAS = -0.137931;" in efek
+assert "val arahRes = if (r.resolusi != awalP)" in main
+print("PASS: pembesar CAS dan label arah resolusi")

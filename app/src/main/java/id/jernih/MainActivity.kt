@@ -79,6 +79,7 @@ import com.google.common.collect.ImmutableList
 import java.io.ByteArrayOutputStream
 import java.io.File
 import kotlin.concurrent.thread
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -125,8 +126,8 @@ class MainActivity : Activity(), wa.Events {
     private var resIdx = 1
     /** Mode Maksimal: resolusi dan fps sumber tidak pernah diturunkan. */
     private var maksimal = false
-    private fun resAktif() = if (maksimal) Perencana.RES_ASLI else resIdx
-    private fun fpsAktif() = if (maksimal) Perencana.FPS_ASLI else fpsIdx
+    private fun resAktif() = Perencana.resolusiAktif(maksimal, resIdx)
+    private fun fpsAktif() = Perencana.fpsAktif(maksimal, fpsIdx)
     private var fpsIdx = 0
     private var aiIdx = 0
     private var fpsAsli = 0f
@@ -1055,7 +1056,10 @@ class MainActivity : Activity(), wa.Events {
             lencana?.set("Asli · ${min(vW, vH)}p · ${"%.0f".format(fpsAsli)} fps", Tema.warnaSkor(90))
             gauge?.set(r, "Sumber kompatibel dan cukup bersih. Pixora akan menyalin video asli tanpa encode ulang.")
         } else {
-            lencana?.set("${r.resolusi}p · ${"%.0f".format(r.fps)} fps · ${r.tingkat.label}", Tema.warnaSkor(r.skor))
+            val awalP = min(vW, vH)
+            val arahRes = if (r.resolusi != awalP) "${awalP}p → ${r.resolusi}p" else "${r.resolusi}p"
+            val arahFps = if (abs(r.fps - fpsAsli) > 0.5f) "${"%.0f".format(fpsAsli)} → ${"%.0f".format(r.fps)} fps" else "${"%.0f".format(r.fps)} fps"
+            lencana?.set("$arahRes · $arahFps · ${r.tingkat.label}", Tema.warnaSkor(r.skor))
             gauge?.set(r, Perencana.saran(r, m))
         }
         segarkanKetAsli()
@@ -1482,7 +1486,7 @@ class MainActivity : Activity(), wa.Events {
             val tipMaks = text("", 12f, redup, col)
             tipMaks.gravity = Gravity.START
             fun tipM() {
-                tipMaks.text = if (maksimal) "Maksimal: resolusi dan fps asli tidak pernah diturunkan. Bila encoder hardware gagal, Pixora memakai encoder software dengan fps dan resolusi yang sama, dan bila itu gagal juga, video asli dikirim apa adanya. Bitrate encoder software dibatasi 12 Mbps."
+                tipMaks.text = if (maksimal) "Maksimal: selama resolusi dan fps masih Otomatis, keduanya mengikuti video asli dan tidak pernah diturunkan; pilihanmu sendiri tetap dihormati. Bila encoder hardware gagal, Pixora memakai encoder software dengan fps dan resolusi yang sama, dan bila itu gagal juga, video asli dikirim apa adanya. Bitrate encoder software dibatasi 12 Mbps."
                 else "Standar: bila encoder gagal, resolusi dan fps diturunkan bertahap supaya proses selalu selesai."
             }
             tipM()
@@ -1736,7 +1740,7 @@ class MainActivity : Activity(), wa.Events {
         // Pratinjau 3 detik memakai rencana video penuh: bila memakai anggaran 3 detik, bitrate-nya
         // jauh lebih tinggi dari hasil akhir dan pratinjau akan tampak lebih bagus daripada kenyataan.
         // Profil fallback dihitung lokal; pilihan pengguna pada UI tidak pernah ditimpa.
-        val modeResEfektif = if (maksimal) Perencana.RES_ASLI else if (cadangan) {
+        val modeResEfektif = if (maksimal) resAktif() else if (cadangan) {
             StrategiEncoder.modeResolusiEfektif(strategi, min(vW, vH))
         } else resIdx
         val modeFpsEfektif = StrategiEncoder.modeFpsEfektif(strategi, fpsAktif())

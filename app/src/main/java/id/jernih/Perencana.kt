@@ -43,6 +43,10 @@ object Perencana {
     const val RES_2160 = 7
     /** Batas frame rate mode Otomatis (90 dan 120 fps sumber dipertahankan bila bitrate cukup). */
     const val FPS_MAKS_OTOMATIS = 120f
+
+    /** Mode Maksimal hanya mengganti pilihan Otomatis menjadi Asli; pilihan manual pengguna tetap dihormati. */
+    fun resolusiAktif(maksimal: Boolean, pilihan: Int): Int = if (maksimal && pilihan == RES_OTOMATIS) RES_ASLI else pilihan
+    fun fpsAktif(maksimal: Boolean, pilihan: Int): Int = if (maksimal && pilihan == FPS_OTOMATIS) FPS_ASLI else pilihan
     const val FPS_OTOMATIS = 0
     const val FPS_ASLI = 1
     const val FPS_30 = 2

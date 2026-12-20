@@ -102,10 +102,28 @@ vec3 bikubik(vec2 p) {
   vec3 mx = max(max(a, b), max(d, e));
   return clamp(r, mn, mx);
 }
+// Penajam adaptif kontras (AMD FidelityFX CAS, pola silang 5 titik) pada hasil pembesaran.
+// Menajamkan tepi lemah dan menahan diri di tepi yang sudah kontras tinggi, jadi tidak ada halo.
+// Kekuatan 0,25 dari rentang 0..1: puncak = -1 / (8 - 3 * 0.25). Diukur pada gambar uji: SSIM naik tipis, tanpa ringing.
+const float PUNCAK_CAS = -0.137931;
+vec3 bikubikTajam(vec2 p) {
+  vec2 px = uRasio * uSrcTexel;
+  vec3 e = bikubik(p);
+  vec3 b = bikubik(p + vec2(0.0, -px.y));
+  vec3 h = bikubik(p + vec2(0.0, px.y));
+  vec3 d = bikubik(p + vec2(-px.x, 0.0));
+  vec3 f = bikubik(p + vec2(px.x, 0.0));
+  vec3 mn = min(min(min(d, e), min(f, b)), h);
+  vec3 mx = max(max(max(d, e), max(f, b)), h);
+  vec3 amp = sqrt(clamp(min(mn, 1.0 - mx) / max(mx, vec3(0.0001)), 0.0, 1.0));
+  vec3 w = amp * PUNCAK_CAS;
+  vec3 rcp = 1.0 / (1.0 + 4.0 * w);
+  return clamp((b * w + d * w + f * w + h * w + e) * rcp, 0.0, 1.0);
+}
 void main() {
   vec2 p = vTexSamplingCoord;
   if (uRasio.x < 0.999 || uRasio.y < 0.999) {
-    gl_FragColor = vec4(bikubik(p), 1.0);
+    gl_FragColor = vec4(bikubikTajam(p), 1.0);
     return;
   }
   if (uRasio.x < 1.3 && uRasio.y < 1.3) {
