@@ -92,3 +92,15 @@ assert "class KNavBar" in kanvas and "fun pilih(i: Int, animasi: Boolean" in kan
 assert "private fun pudarkanLayarLama" in main and "private fun tampilNav" in main, "navigasi harus persisten dengan transisi halus"
 assert "AlertDialog.Builder" not in main, "dialog harus memakai PixDialog"
 print("PASS: encoder strategy, codec diagnostics, clip bounds, UI palette, and fallback shader regression")
+
+# Pembaruan di dalam aplikasi, ikon kontak, dan layar Tentang.
+upd = (root / "app/src/main/java/id/jernih/Pembaruan.kt").read_text(encoding="utf-8")
+assert "fun cocokTandatangan" in upd and "FileProvider.getUriForFile" in upd and "fun namaApk" in upd
+manifest = (root / "app/src/main/AndroidManifest.xml").read_text(encoding="utf-8")
+assert "REQUEST_INSTALL_PACKAGES" in manifest and "${applicationId}.fileprovider" in manifest
+assert (root / "app/src/main/res/xml/file_paths.xml").exists()
+for nama in ("INSTAGRAM", "TIKTOK", "WHATSAPP", "UNDUH"):
+    assert f"Ikon.{nama} ->" in kanvas, nama
+assert "private fun tentang()" in main and "private fun cekPembaruan" in main and "private fun bukaKontak" in main
+assert "else -> if (layar != 7) tentang() else return false" in main
+print("PASS: pembaruan dalam aplikasi, ikon kontak, dan layar Tentang")

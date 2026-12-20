@@ -6,8 +6,8 @@ android {
         applicationId = "id.jernih"
         minSdk = 24
         targetSdk = 34
-        versionCode = 29
-        versionName = "3.15.0"
+        versionCode = 30
+        versionName = "3.16.0"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
     signingConfigs {
@@ -48,6 +48,7 @@ dependencies {
     implementation("androidx.media3:media3-effect:1.5.1")
     implementation("androidx.media3:media3-exoplayer:1.5.1")
     implementation("androidx.media3:media3-common:1.5.1")
+    implementation("androidx.core:core:1.13.1")
     implementation("com.google.zxing:core:3.5.3")
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.19.2")
     testImplementation("junit:junit:4.13.2")

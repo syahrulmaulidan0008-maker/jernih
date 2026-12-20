@@ -240,7 +240,7 @@ class MainActivity : Activity(), wa.Events {
     override fun onBackPressed() {
         when (layar) {
             4 -> kembali()
-            5 -> home()
+            5, 7 -> home()
             2 -> { hentiLayanan(); connectScreen() }
             else -> super.onBackPressed()
         }
@@ -565,17 +565,15 @@ class MainActivity : Activity(), wa.Events {
         masuk(listOf(atas, judul, sub, hero, b1, b2, ket))
     }
 
-    /** Item bilah bawah: 0 Beranda, 1 Galeri, 2 dan 3 membuka dialog (pilihan tab tidak berpindah). */
+    /** Item bilah bawah: 0 Beranda, 1 Galeri, 2 Status, 3 Tentang. */
     private fun navPilih(i: Int): Boolean {
         when (i) {
             0 -> if (layar != 3) home() else return false
             1 -> if (layar != 5) galeri(0) else return false
             2 -> if (layar != 6) statusScreen() else return false
-            else -> PixDialog.Builder(this).setTitle("Tentang Pixora")
-                .setMessage("Pixora meningkatkan foto dan video dengan GPU dan AI langsung di HP.\n\nResolusi dan frame rate dipilih otomatis dari bitrate video asli. Tidak ada batas ukuran, dan hasil tidak pernah lebih rendah dari bitrate asli (dinaikkan 1,3x bila penajam aktif). Video tidak pernah diperbesar. Pilih Pertahankan kualitas asli di tab Video bila ingin video dikirim apa adanya.")
-                .setPositiveButton("Tutup", null).show()
+            else -> if (layar != 7) tentang() else return false
         }
-        return i < 3
+        return true
     }
 
     private fun tampilNav(aktif: Int) {
@@ -670,6 +668,120 @@ class MainActivity : Activity(), wa.Events {
             text((if (meta.first) "Video" else "Foto") + " · " + waktuLalu(waktu), 16f, gelap, k).apply { gravity = Gravity.START; typeface = Typeface.DEFAULT_BOLD }
             text("Dikirim ke sekitar ${meta.second} kontak", 13f, redup, k).gravity = Gravity.START
             button("Hapus status", false, k, 0f, null) { hapusStatus(id, meta.second) { statusScreen() } }.also { it.gaya = Gaya.BAHAYA }
+        }
+    }
+
+    // ---------- Tentang, pembaruan, dan kontak admin ----------
+    private fun tentang() {
+        layar = 7
+        screen("Tentang Pixora", scroll = true, withInfo = false, back = true, nav = 3, aksiKembali = { home() })
+
+        val kTentang = kartu()
+        text("Pixora", 18f, gelap, kTentang).apply { gravity = Gravity.START; typeface = Typeface.DEFAULT_BOLD }
+        text("Versi ${Pembaruan.versiTerpasang(this)}", 13f, redup, kTentang).gravity = Gravity.START
+        text("Pixora meningkatkan foto dan video dengan GPU dan AI langsung di HP.\n\nResolusi dan frame rate dipilih otomatis dari bitrate video asli. Tidak ada batas ukuran, dan hasil tidak pernah lebih rendah dari bitrate asli (dinaikkan 1,3x bila penajam aktif). Video tidak pernah diperbesar. Pilih Pertahankan kualitas asli di tab Video bila ingin video dikirim apa adanya.", 14f, gelap, kTentang).gravity = Gravity.START
+
+        val kUpdate = kartu()
+        text("Pembaruan aplikasi", 17f, gelap, kUpdate).apply { gravity = Gravity.START; typeface = Typeface.DEFAULT_BOLD }
+        val statusUpdate = text("Pasang versi baru langsung dari sini, tanpa menghapus aplikasi.", 14f, redup, kUpdate)
+        statusUpdate.gravity = Gravity.START
+        val tombolUpdate = button("Cek pembaruan", true, kUpdate, 0f, Ikon.UNDUH) {}
+        tombolUpdate.setOnClickListener { cekPembaruan(statusUpdate, tombolUpdate) }
+
+        val kKontak = kartu()
+        text("Ada kendala? Hubungi admin", 17f, gelap, kKontak).apply { gravity = Gravity.START; typeface = Typeface.DEFAULT_BOLD }
+        text("Ketuk salah satu untuk membuka chat atau profil admin.", 13f, redup, kKontak).gravity = Gravity.START
+        val baris = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        kKontak.addView(baris, lp(-1, -2).apply { topMargin = d(8) })
+        for ((ikon, nama) in listOf(Ikon.WHATSAPP to "WhatsApp", Ikon.INSTAGRAM to "Instagram", Ikon.TIKTOK to "TikTok")) {
+            val kolom = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
+            val tb = KTombolIkon(this, ikon, Tema.aksen)
+            tb.contentDescription = nama
+            tb.setOnClickListener { bukaKontak(ikon) }
+            kolom.addView(tb, lp(d(64), d(64)))
+            text(nama, 12f, redup, kolom)
+            baris.addView(kolom, lp(0, -2, 1f))
+        }
+    }
+
+    private fun cekPembaruan(status: TextView, tombol: KButton) {
+        tombol.isEnabled = false
+        tombol.text = "Memeriksa..."
+        thread {
+            val hasil = Pembaruan.cek(this)
+            runOnUiThread {
+                tombol.isEnabled = true
+                when (hasil) {
+                    is Pembaruan.Hasil.Terbaru -> {
+                        status.text = "Pixora sudah versi terbaru (${Pembaruan.versiTerpasang(this)})."
+                        tombol.text = "Cek lagi"
+                    }
+                    is Pembaruan.Hasil.Gagal -> {
+                        status.text = hasil.pesan
+                        tombol.text = "Coba lagi"
+                    }
+                    is Pembaruan.Hasil.Ada -> {
+                        val mb = if (hasil.ukuran > 0) " (${"%.1f".format(hasil.ukuran / 1048576.0)} MB)" else ""
+                        status.text = "Versi ${hasil.versi} tersedia$mb." + if (hasil.catatan.isNotEmpty()) "\n\n${hasil.catatan}" else ""
+                        tombol.text = "Unduh dan pasang"
+                        tombol.setOnClickListener { unduhDanPasang(hasil, status, tombol) }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun unduhDanPasang(h: Pembaruan.Hasil.Ada, status: TextView, tombol: KButton) {
+        if (!Pembaruan.izinPasang(this)) {
+            PixDialog.Builder(this).setTitle("Izinkan pemasangan")
+                .setMessage("Android perlu izin agar Pixora boleh memasang pembaruan. Buka pengaturan, aktifkan izin untuk Pixora, lalu kembali dan ketuk Unduh dan pasang lagi.")
+                .setPositiveButton("Buka pengaturan") { _, _ -> try { Pembaruan.bukaPengaturanIzin(this) } catch (e: Throwable) { Toast.makeText(this, "Buka Pengaturan lalu izinkan Pixora memasang aplikasi.", Toast.LENGTH_LONG).show() } }
+                .setNegativeButton("Nanti", null).show()
+            return
+        }
+        tombol.isEnabled = false
+        tombol.text = "Mengunduh..."
+        thread {
+            try {
+                val apk = Pembaruan.unduh(this, h) { p -> runOnUiThread { status.text = "Mengunduh versi ${h.versi}... $p%" } }
+                runOnUiThread {
+                    tombol.isEnabled = true
+                    if (!Pembaruan.cocokTandatangan(this, apk)) {
+                        status.text = "Pembaruan tidak bisa dipasang di atas versi ini: tanda tangannya berbeda atau file rusak. Hapus Pixora sekali, lalu pasang versi baru. Setelah itu pembaruan berjalan tanpa hapus."
+                        tombol.text = "Cek lagi"
+                        tombol.setOnClickListener { cekPembaruan(status, tombol) }
+                    } else {
+                        status.text = "Unduhan selesai. Ikuti layar pemasangan Android."
+                        tombol.text = "Pasang sekarang"
+                        tombol.setOnClickListener { try { Pembaruan.pasang(this, apk) } catch (e: Throwable) { Toast.makeText(this, "Pemasang tidak bisa dibuka: ${e.message}", Toast.LENGTH_LONG).show() } }
+                        try { Pembaruan.pasang(this, apk) } catch (e: Throwable) { Toast.makeText(this, "Pemasang tidak bisa dibuka: ${e.message}", Toast.LENGTH_LONG).show() }
+                    }
+                }
+            } catch (e: Throwable) {
+                runOnUiThread {
+                    tombol.isEnabled = true
+                    tombol.text = "Coba lagi"
+                    status.text = "Unduhan gagal: ${e.message ?: e.javaClass.simpleName}"
+                    tombol.setOnClickListener { unduhDanPasang(h, status, tombol) }
+                }
+            }
+        }
+    }
+
+    private fun bukaKontak(ikon: Ikon) {
+        val tautan = when (ikon) {
+            Ikon.WHATSAPP -> Kontak.tautanWhatsapp()
+            Ikon.INSTAGRAM -> Kontak.tautanInstagram()
+            else -> Kontak.tautanTiktok()
+        }
+        if (tautan == null) {
+            Toast.makeText(this, "Kontak ini belum diatur oleh admin.", Toast.LENGTH_LONG).show()
+            return
+        }
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(tautan)))
+        } catch (e: Throwable) {
+            Toast.makeText(this, "Tidak ada aplikasi untuk membuka tautan ini.", Toast.LENGTH_LONG).show()
         }
     }
 

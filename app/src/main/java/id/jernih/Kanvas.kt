@@ -168,7 +168,7 @@ class KacaDrawable(private val ctx: Context, radiusDp: Float, private val isi: I
 
 // ---------------------------------------------------------------- ikon
 
-enum class Ikon { BERANDA, GALERI, RIWAYAT, ATUR, INFO, KEMBALI, MAIN, CEK, KILAT, KIRIM, VIDEO, FOTO, MENU, PANAH }
+enum class Ikon { BERANDA, GALERI, RIWAYAT, ATUR, INFO, KEMBALI, MAIN, CEK, KILAT, KIRIM, VIDEO, FOTO, MENU, PANAH, INSTAGRAM, TIKTOK, WHATSAPP, UNDUH }
 
 object GambarIkon {
     /** Menggambar ikon garis di tengah (cx, cy) dengan sisi [u]. */
@@ -192,6 +192,25 @@ object GambarIkon {
             Ikon.FOTO -> { c.drawRoundRect(cx - 0.8f * a, cy - 0.6f * a, cx + 0.8f * a, cy + 0.6f * a, a * 0.2f, a * 0.2f, p); c.drawCircle(cx, cy, a * 0.28f, p) }
             Ikon.MENU -> { m(-0.7f, -0.45f); l(0.7f, -0.45f); m(-0.7f, 0f); l(0.7f, 0f); m(-0.7f, 0.45f); l(0.4f, 0.45f) }
             Ikon.PANAH -> { m(-0.25f, -0.55f); l(0.3f, 0f); l(-0.25f, 0.55f) }
+            Ikon.INSTAGRAM -> {
+                c.drawRoundRect(cx - 0.8f * a, cy - 0.8f * a, cx + 0.8f * a, cy + 0.8f * a, 0.42f * a, 0.42f * a, p)
+                c.drawCircle(cx, cy, 0.38f * a, p)
+                m(0.5f, -0.5f); l(0.5f, -0.49f)
+            }
+            Ikon.TIKTOK -> {
+                c.drawCircle(cx - 0.30f * a, cy + 0.46f * a, 0.34f * a, p)
+                m(0.04f, 0.46f); l(0.04f, -0.82f)
+                path.cubicTo(cx + 0.08f * a, cy - 0.44f * a, cx + 0.34f * a, cy - 0.30f * a, cx + 0.66f * a, cy - 0.30f * a)
+            }
+            Ikon.WHATSAPP -> {
+                val oval = RectF(cx - 0.78f * a, cy + (-0.04f - 0.78f) * a, cx + 0.78f * a, cy + (-0.04f + 0.78f) * a)
+                path.arcTo(oval, 158f, 330f, true)
+                l(-0.76f, 0.80f)
+                path.close()
+                m(-0.30f, -0.30f)
+                path.cubicTo(cx - 0.36f * a, cy + 0.10f * a, cx + 0.06f * a, cy + 0.36f * a, cx + 0.34f * a, cy + 0.30f * a)
+            }
+            Ikon.UNDUH -> { m(0f, -0.8f); l(0f, 0.3f); m(-0.45f, -0.1f); l(0f, 0.4f); l(0.45f, -0.1f); m(-0.75f, 0.82f); l(0.75f, 0.82f) }
         }
         c.drawPath(path, p)
     }
