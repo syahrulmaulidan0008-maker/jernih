@@ -24,7 +24,9 @@ object Perencana {
     private const val BPP_MAKS = 0.20f
     private const val BPS_SUARA = 128_000
     private const val BPS_MIN = 64_000
-    private const val BPS_MAKS = 20_000_000
+    private const val BPS_MAKS = 30_000_000
+    /** Lantai kualitas: bitrate hasil tidak boleh di bawah bitrate video sumber. Dengan penajam aktif dinaikkan 1,3x. */
+    const val FAKTOR_EFEK = 1.3
 
     enum class Tingkat(val label: String) {
         RENDAH("Rendah"), CUKUP("Cukup"), BAGUS("Bagus"), SANGAT_BAGUS("Sangat bagus")
@@ -53,13 +55,18 @@ object Perencana {
         val ukuranByte: Long
     )
 
-    /** Perkiraan bit video per piksel per frame dari ukuran file sumber. */
-    fun bppSumber(s: Sumber): Float {
-        if (s.ukuranByte <= 0L || s.durasiS <= 0.0 || s.lebar <= 0 || s.tinggi <= 0 || s.fps <= 0f) return 0f
+    /** Perkiraan bitrate video sumber (bit per detik) dari ukuran file; 0 bila metadata tidak lengkap. */
+    fun bpsSumber(s: Sumber): Double {
+        if (s.ukuranByte <= 0L || s.durasiS <= 0.0) return 0.0
         val totalBps = s.ukuranByte.toDouble() * 8.0 / s.durasiS
         val audioBps = if (s.mimeAudio == "audio/mp4a-latm") 128_000.0 else 0.0
-        val videoBps = (totalBps - audioBps).coerceAtLeast(0.0)
-        return (videoBps / (s.lebar.toDouble() * s.tinggi * s.fps)).toFloat()
+        return (totalBps - audioBps).coerceAtLeast(0.0)
+    }
+
+    /** Perkiraan bit video per piksel per frame dari ukuran file sumber. */
+    fun bppSumber(s: Sumber): Float {
+        if (s.lebar <= 0 || s.tinggi <= 0 || s.fps <= 0f) return 0f
+        return (bpsSumber(s) / (s.lebar.toDouble() * s.tinggi * s.fps)).toFloat()
     }
 
     /**
@@ -111,7 +118,11 @@ object Perencana {
         val modeFps: Int,
         val adaSuara: Boolean,
         /** Koreksi yang dipelajari bila hasil ekspor sebelumnya melebihi batas ukuran. */
-        val koreksi: Double = 1.0
+        val koreksi: Double = 1.0,
+        /** Bitrate video sumber (bps), 0 bila tidak diketahui. Dipakai sebagai lantai kualitas tanpa batas ukuran. */
+        val bpsSumber: Double = 0.0,
+        /** True bila penajam, detail, atau preset aktif: butuh bit lebih banyak agar detail tidak hancur. */
+        val efekAktif: Boolean = false
     )
 
     class Rencana(
@@ -158,7 +169,11 @@ object Perencana {
             else -> 2_500_000.0
         }
         val faktorFps = if (fps <= 31f) 1.0 else 1.0 + 0.5 * (Math.log(fps / 30.0) / Math.log(2.0))
-        return (dasar * faktorFps * m.koreksi).coerceIn(BPS_MIN.toDouble(), BPS_MAKS.toDouble())
+        val dasarFps = dasar * faktorFps * m.koreksi
+        // Tanpa batas ukuran: hasil tidak boleh lebih rendah dari video sumber (dikali 1,3 bila ada penajam).
+        // Batas atasnya BPP_MAKS dan BPS_MAKS di rencanakan(), jadi file tidak menggembung tanpa manfaat.
+        val lantaiSumber = if (m.bpsSumber > 0.0) m.bpsSumber * (if (m.efekAktif) FAKTOR_EFEK else 1.0) else 0.0
+        return max(dasarFps, lantaiSumber).coerceIn(BPS_MIN.toDouble(), BPS_MAKS.toDouble())
     }
 
     private fun fpsPilihan(m: Masukan, bps: (Float) -> Double, w: Int, h: Int): Float {
@@ -263,7 +278,12 @@ object Perencana {
         val bolehNaik = m.modeRes != RES_OTOMATIS
         val (w, h) = ukuran(m, sisi, bolehNaik)
         val fps = fpsOtomatisTerpilih ?: fpsPilihan(m, { f -> anggaranBps(m, sisi, f) }, w, h)
-        val bps = min(anggaranBps(m, sisi, fps), w.toDouble() * h * fps * BPP_MAKS).coerceAtLeast(BPS_MIN.toDouble())
+        // Plafon 0,20 bpp, kecuali tanpa batas ukuran dan sumber sendiri sudah lebih tinggi:
+        // lantai sumber menang (tetap dibatasi BPS_MAKS) supaya hasil tidak lebih rendah dari asli.
+        val lantaiSumber = if (m.batasMb <= 0 && m.bpsSumber > 0.0)
+            min(m.bpsSumber * (if (m.efekAktif) FAKTOR_EFEK else 1.0), BPS_MAKS.toDouble()) else 0.0
+        val plafon = max(w.toDouble() * h * fps * BPP_MAKS, lantaiSumber)
+        val bps = min(anggaranBps(m, sisi, fps), plafon).coerceAtLeast(BPS_MIN.toDouble())
         val bpp = (bps / (w.toDouble() * h * fps)).toFloat()
         // Tandai hanya bila target manual tak tercapai karena pembesaran dibatasi maksimal 2x.
         if (m.modeRes != RES_OTOMATIS && min(w, h) < sisi) turun = true
@@ -281,9 +301,9 @@ object Perencana {
             Tingkat.SANGAT_BAGUS, Tingkat.BAGUS ->
                 "Anggaran bit mendukung ${r.resolusi}p pada ${r.fps.toInt()} fps. WhatsApp tetap dapat mengompres ulang Status."
             Tingkat.CUKUP ->
-                "Bit agak sempit untuk $dur detik. Pilih batas 32 MB atau kirim klip lebih pendek agar gambar lebih bersih."
+                "Bit agak sempit untuk $dur detik. Kirim klip lebih pendek agar gambar lebih bersih."
             Tingkat.RENDAH ->
-                "Bit terlalu sempit untuk ${r.resolusi}p pada ${r.fps.toInt()} fps; hasil dapat berbintik. Pilih batas 32 MB atau klip lebih pendek."
+                "Bit terlalu sempit untuk ${r.resolusi}p pada ${r.fps.toInt()} fps; hasil dapat berbintik. Pilih klip lebih pendek atau resolusi lebih rendah."
         }
         return dasar + fpsNote
     }

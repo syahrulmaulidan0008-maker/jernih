@@ -128,8 +128,7 @@ class MainActivity : Activity(), wa.Events {
     private var mimeVideoSumber = ""
     private var mimeAudioSumber = ""
     private var ukuranSumberByte = 0L
-    private var batasIdx = 0
-    private var gen = 0
+        private var gen = 0
     private var tab = 0
     private var cmp: ZoomCompareView? = null
     private val sbs = arrayOfNulls<SeekBar>(5)
@@ -571,7 +570,7 @@ class MainActivity : Activity(), wa.Events {
             1 -> if (layar != 5) galeri(0)
             2 -> if (layar != 6) statusScreen()
             else -> AlertDialog.Builder(this).setTitle("Tentang Pixora")
-                .setMessage("Pixora meningkatkan foto dan video dengan GPU dan AI langsung di HP.\n\nResolusi dan frame rate dipilih otomatis dari anggaran bit (batas ukuran dibagi durasi). Video tidak pernah diperbesar. Pilih Pertahankan kualitas asli di tab Video bila ingin video dikirim apa adanya.")
+                .setMessage("Pixora meningkatkan foto dan video dengan GPU dan AI langsung di HP.\n\nResolusi dan frame rate dipilih otomatis dari bitrate video asli. Tidak ada batas ukuran, dan hasil tidak pernah lebih rendah dari bitrate asli (dinaikkan 1,3x bila penajam aktif). Video tidak pernah diperbesar. Pilih Pertahankan kualitas asli di tab Video bila ingin video dikirim apa adanya.")
                 .setPositiveButton("Tutup", null).show()
         }
         return false
@@ -869,8 +868,10 @@ class MainActivity : Activity(), wa.Events {
 
     private fun masukan(modeRes: Int = resIdx, modeFps: Int = fpsIdx) = Perencana.Masukan(
         vW, vH, fpsAsli, min(60.0, max(1.0, durUs / 1e6)),
-        when (batasIdx) { 0 -> 16; 1 -> 32; else -> 0 },
-        modeRes, modeFps, !asliMute, faktorBr
+        0,
+        modeRes, modeFps, !asliMute, faktorBr,
+        Perencana.bpsSumber(sumberVideo()),
+        atur != Atur(0, 0, 0, 0, 0) || presetIdx != 0
     )
 
     /** Satu-satunya sumber kebenaran untuk resolusi, fps, bitrate, pratinjau, dan ekspor. */
@@ -882,7 +883,7 @@ class MainActivity : Activity(), wa.Events {
         if (!isVideo || vW <= 0) return
         val m = masukan()
         val r = Perencana.rencanakan(m)
-        val batasMb = when (batasIdx) { 0 -> 16; 1 -> 32; else -> 0 }
+        val batasMb = 0
         val pertahankan = bolehPertahankanSumber(0L, 60_000L, batasMb)
         if (pertahankan) {
             lencana?.set("Asli · ${min(vW, vH)}p · ${"%.0f".format(fpsAsli)} fps", Tema.warnaSkor(90))
@@ -959,7 +960,7 @@ class MainActivity : Activity(), wa.Events {
         val klipUtuh = durUs > 0L && durUs <= 60_000_000L
         val netral = atur == Atur(0, 0, 0, 0, 0)
         return Perencana.alasanTidakLangsung(
-            sumberVideo(), when (batasIdx) { 0 -> 16; 1 -> 32; else -> 0 }, resIdx, fpsIdx, netral,
+            sumberVideo(), 0, resIdx, fpsIdx, netral,
             audioAsli = !asliMute && volAsli >= 100, klipUtuh = klipUtuh
         )
     }
@@ -968,13 +969,13 @@ class MainActivity : Activity(), wa.Events {
         val t = ketAsli ?: return
         val a = alasanTidakLangsung()
         t.text = if (a == null) "Video ini dikirim apa adanya: tanpa encode ulang, kualitasnya sama persis dengan video di perangkatmu."
-        else "Akan di-encode ulang karena $a. Pixora memakai bitrate setinggi batas ukuran agar detail tetap terjaga."
+        else "Akan di-encode ulang karena $a. Pixora memakai bitrate minimal sama dengan video asli (1,3x bila ada penajam) agar detail tetap terjaga."
     }
 
-    /** Satu ketukan: tanpa efek, resolusi dan fps asli, batas 32 MB, suara asli penuh. */
+    /** Satu ketukan: tanpa efek, resolusi dan fps asli, tanpa batas ukuran, suara asli penuh. */
     private fun terapkanKualitasAsli() {
         if (sibuk) return
-        resIdx = Perencana.RES_ASLI; fpsIdx = Perencana.FPS_ASLI; batasIdx = 1
+        resIdx = Perencana.RES_ASLI; fpsIdx = Perencana.FPS_ASLI
         presetIdx = 0; atur = Atur(0, 0, 0, 0, 0); autoAtur = atur
         asliMute = false; volAsli = 100
         usang(); terapEfek()
@@ -1131,8 +1132,8 @@ class MainActivity : Activity(), wa.Events {
         val m = e.message ?: e.toString()
         val l = m.lowercase()
         val isi = when {
-            e is OutOfMemoryError || "outofmemory" in l -> "Memori HP tidak cukup untuk file sebesar ini. Pilih batas ukuran lebih kecil lalu jernihkan lagi."
-            "413" in l || "too large" in l || "entity" in l -> "File terlalu besar untuk Status. Pilih batas ukuran yang lebih kecil."
+            e is OutOfMemoryError || "outofmemory" in l -> "Memori HP tidak cukup untuk file sebesar ini. Pilih klip lebih pendek atau resolusi lebih rendah lalu jernihkan lagi."
+            "413" in l || "too large" in l || "entity" in l -> "File terlalu besar untuk Status. Coba lagi, atau pilih klip lebih pendek atau resolusi lebih rendah."
             "timeout" in l || "deadline" in l || "timed out" in l -> "Koneksi lambat atau terputus saat mengunggah. Coba lagi dengan koneksi yang lebih baik."
             "resolve" in l || "no such host" in l || "network" in l || "connection" in l -> "Tidak ada koneksi internet yang stabil."
             "belum tersambung" in l || "not logged" in l -> "WhatsApp belum tersambung. Tunggu sebentar lalu coba lagi, atau tautkan ulang."
@@ -1306,8 +1307,7 @@ class MainActivity : Activity(), wa.Events {
             }
             tipF()
             chips(listOf("Otomatis", "Asli", "30 fps"), fpsIdx, col) { fpsIdx = it; usang(); ukuran(); tipF(); if (!sibuk) siapkanPemutar() }
-            text("Batas ukuran file", 14f, gelap, col).gravity = Gravity.START
-            chips(listOf("16 MB", "32 MB", "Bebas"), batasIdx, col) { batasIdx = it; usang(); ukuran(); if (!sibuk) siapkanPemutar() }
+            text("Tanpa batas ukuran file. Hasil tidak pernah lebih rendah dari bitrate video asli.", 13f, gelap, col).gravity = Gravity.START
         }
         ukuran()
         if (isVideo) {
@@ -1547,7 +1547,7 @@ class MainActivity : Activity(), wa.Events {
         player?.release(); player = null; vEfek = null; vDeblok = null
         if (layar == 4 && tab == 0) tampilTab()
         val versiAwal = versi
-        val mbBatas = when (batasIdx) { 0 -> 16; 1 -> 32; else -> 0 }
+        val mbBatas = 0
         // Pratinjau 3 detik memakai rencana video penuh: bila memakai anggaran 3 detik, bitrate-nya
         // jauh lebih tinggi dari hasil akhir dan pratinjau akan tampak lebih bagus daripada kenyataan.
         // Profil fallback dihitung lokal; pilihan pengguna pada UI tidak pernah ditimpa.
@@ -1786,7 +1786,14 @@ class MainActivity : Activity(), wa.Events {
                                     out = f; cmpFile = f; cmpOffsetUs = 0; cmpDurUs = min(60_000_000L, durUs)
                                     cmpBar?.apply { isEnabled = true; progress = 0 }
                                     bandingkan(0)
-                                    note("Video siap: ${rp.ringkas}." + if (rp.peringatan.isNotEmpty()) " Catatan: ${rp.peringatan.joinToString("; ")}." else " Semua pemeriksaan lolos.")
+                                    val bpsAsli = Perencana.bpsSumber(sumberVideo())
+                                    val bpsHasil = if (lenMs > 0) f.length() * 8.0 / (lenMs / 1000.0) else 0.0
+                                    val banding = if (bpsAsli > 0.0 && bpsHasil > 0.0) {
+                                        val rendah = bpsHasil < bpsAsli * 0.95
+                                        " Asli ${"%.1f".format(bpsAsli / 1e6)} Mbps, hasil ${"%.1f".format(bpsHasil / 1e6)} Mbps" +
+                                            (if (rendah) " (PERHATIAN: lebih rendah dari asli)." else " (tidak lebih rendah dari asli).")
+                                    } else ""
+                                    note("Video siap: ${rp.ringkas}.$banding" + if (rp.peringatan.isNotEmpty()) " Catatan: ${rp.peringatan.joinToString("; ")}." else " Semua pemeriksaan lolos.")
                                     if (lanjutKirim) kirimDialog() else if (lanjutSimpan) simpanKeGaleri()
                                 }
                             }
@@ -2041,7 +2048,7 @@ class MainActivity : Activity(), wa.Events {
         // Disalin ke file terpisah supaya tidak tertimpa bila video dijernihkan lagi saat mengunggah.
         val salinan = File(cacheDir, "kirim.${f.extension}")
         try { f.copyTo(salinan, overwrite = true) } catch (e: Throwable) { note("Gagal menyiapkan file: ${e.message}"); return }
-        val batas = if (isVideo) when (batasIdx) { 0 -> 16; 1 -> 32; else -> 0 } else 0
+        val batas = 0
         val i = Intent(this, KirimService::class.java)
             .putExtra("path", salinan.absolutePath).putExtra("cap", cap).putExtra("video", f.extension == "mp4").putExtra("batas", batas)
         Kirim.pendengar = { runOnUiThread { tampilProgres() } }

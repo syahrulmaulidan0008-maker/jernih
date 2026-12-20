@@ -47,10 +47,10 @@ fun pesanGalat(e: Throwable): String {
     val m = e.message ?: e.toString()
     val l = m.lowercase()
     val isi = when {
-        e is OutOfMemoryError || "outofmemory" in l -> "Memori HP tidak cukup untuk file sebesar ini. Pilih batas ukuran lebih kecil lalu jernihkan lagi."
+        e is OutOfMemoryError || "outofmemory" in l -> "Memori HP tidak cukup untuk file sebesar ini. Pilih klip lebih pendek atau resolusi lebih rendah lalu jernihkan lagi."
         "tidak ada penerima" in l -> "Tidak ada kontak penerima. Buka WhatsApp di HP, periksa izin kontak dan privasi status, lalu tautkan ulang."
         "file media kosong" in l || "dimensi media tidak valid" in l || "metadata" in l || "direct path" in l -> "File hasil jernih atau metadata medianya tidak lengkap. Proses ulang foto/video lalu coba lagi."
-        "413" in l || "too large" in l || "entity" in l -> "File terlalu besar untuk Status. Pilih batas ukuran yang lebih kecil."
+        "413" in l || "too large" in l || "entity" in l -> "File terlalu besar untuk Status. Coba lagi, atau pilih klip lebih pendek atau resolusi lebih rendah."
         "timeout" in l || "deadline" in l || "timed out" in l -> "Koneksi lambat atau terputus saat mengunggah. Coba lagi dengan koneksi yang lebih baik."
         "resolve" in l || "no such host" in l || "network" in l || "connection" in l -> "Tidak ada koneksi internet yang stabil."
         "belum tersambung" in l || "not logged" in l -> "WhatsApp belum tersambung. Tunggu sebentar lalu coba lagi, atau tautkan ulang."

@@ -70,7 +70,7 @@ object Periksa {
         if (durMs > 0 && w > 0 && h > 0 && fps > 0f) {
             val bps = f.length() * 8.0 / (durMs / 1000.0)
             val bpp = bps / (w.toDouble() * h * fps)
-            if (bpp < 0.045) warn.add("Bit per piksel rendah (${"%.3f".format(bpp)}); hasil bisa berbintik. Pilih 30 fps, batas 32 MB, atau klip lebih pendek")
+            if (bpp < 0.045) warn.add("Bit per piksel rendah (${"%.3f".format(bpp)}); hasil bisa berbintik. Pilih 30 fps atau klip lebih pendek")
         }
         val mb = f.length() / 1048576.0
         if (batasMb > 0 && f.length() > batasMb * 1048576L) kritis.add("Ukuran ${"%.1f".format(mb)} MB melebihi batas $batasMb MB")

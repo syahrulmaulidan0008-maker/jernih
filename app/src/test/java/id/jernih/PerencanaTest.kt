@@ -119,4 +119,51 @@ class PerencanaTest {
         val kecil = Perencana.Masukan(720, 1280, 30f, 20.0, 0, Perencana.RES_ASLI, Perencana.FPS_ASLI, true)
         assertEquals(720, Perencana.rencanakan(kecil).resolusi)
     }
+
+    @Test
+    fun tanpaBatasBitrateHasilTidakDiBawahSumber() {
+        // Sumber 1080p30 dengan 18 Mbps: hasil tanpa efek tidak boleh lebih rendah.
+        val m = Perencana.Masukan(
+            1080, 1920, 30f, 20.0, 0, Perencana.RES_OTOMATIS, Perencana.FPS_OTOMATIS, true,
+            bpsSumber = 18_000_000.0, efekAktif = false
+        )
+        val r = Perencana.rencanakan(m)
+        assertTrue("bitrate ${r.bitrate}", r.bitrate >= 17_900_000)
+    }
+
+    @Test
+    fun denganPenajamBitrateDinaikkan() {
+        val tanpa = Perencana.rencanakan(Perencana.Masukan(
+            1080, 1920, 30f, 20.0, 0, Perencana.RES_OTOMATIS, Perencana.FPS_OTOMATIS, true,
+            bpsSumber = 10_000_000.0, efekAktif = false))
+        val dengan = Perencana.rencanakan(Perencana.Masukan(
+            1080, 1920, 30f, 20.0, 0, Perencana.RES_OTOMATIS, Perencana.FPS_OTOMATIS, true,
+            bpsSumber = 10_000_000.0, efekAktif = true))
+        assertTrue(dengan.bitrate > tanpa.bitrate)
+        assertTrue(dengan.bitrate >= 12_900_000)
+    }
+
+    @Test
+    fun sumberBerbitrateRendahTetapMemakaiDasar() {
+        val r = Perencana.rencanakan(Perencana.Masukan(
+            1080, 1920, 30f, 20.0, 0, Perencana.RES_OTOMATIS, Perencana.FPS_OTOMATIS, true,
+            bpsSumber = 1_000_000.0, efekAktif = true))
+        assertTrue(r.bitrate >= 4_500_000)
+    }
+
+    @Test
+    fun bitrateTidakMelebihiPlafon() {
+        val r = Perencana.rencanakan(Perencana.Masukan(
+            1080, 1920, 30f, 20.0, 0, Perencana.RES_OTOMATIS, Perencana.FPS_OTOMATIS, true,
+            bpsSumber = 90_000_000.0, efekAktif = true))
+        assertTrue(r.bitrate <= 30_000_000)
+    }
+
+    @Test
+    fun bpsSumberMenghitungDariUkuranDanDurasi() {
+        val s = Perencana.Sumber("video/mp4", "video/avc", "audio/mp4a-latm", 1080, 1920, 30f, 10.0, 25_000_000L)
+        // 25 MB / 10 dtk = 20 Mbps total, dikurangi 128 kbps audio
+        val bps = Perencana.bpsSumber(s)
+        assertTrue(bps > 19_800_000 && bps < 20_000_000)
+    }
 }
