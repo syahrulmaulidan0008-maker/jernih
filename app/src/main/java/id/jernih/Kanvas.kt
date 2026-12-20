@@ -69,8 +69,11 @@ private fun Context.dp(v: Float) = v * resources.displayMetrics.density
 
 /** Latar bergerak: gradasi malam dengan tiga cahaya yang melayang pelan. Bisa dijeda agar GPU bebas untuk ekspor. */
 class AuroraView(ctx: Context) : View(ctx) {
-    private val cat = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val orb = Paint(Paint.ANTI_ALIAS_FLAG)
+    // Paint terpisah untuk latar, cahaya, dan cincin: alpha satu paint tidak boleh bocor ke paint lain
+    // (alpha paint dikalikan ke shader, jadi sisa alpha cincin dulu membuat cahaya nyaris tak terlihat).
+    private val catLatar = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val catCahaya = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val catCincin = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = ctx.dp(1f) }
     private var bg: LinearGradient? = null
     private var shaders: Array<RadialGradient> = emptyArray()
     private var radius = floatArrayOf(0f, 0f, 0f)
@@ -89,38 +92,39 @@ class AuroraView(ctx: Context) : View(ctx) {
     override fun onAttachedToWindow() { super.onAttachedToWindow(); if (!dijeda) anim.start() }
     override fun onDetachedFromWindow() { anim.cancel(); super.onDetachedFromWindow() }
 
+    private fun cahaya(warna: Int, a: Float, r: Float): RadialGradient =
+        // Memudar ke warna yang SAMA dengan alpha 0 (bukan TRANSPARENT hitam) supaya tidak menjadi kelabu.
+        RadialGradient(0f, 0f, r, Tema.alpha(warna, a), Tema.alpha(warna, 0f), Shader.TileMode.CLAMP)
+
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
-        bg = LinearGradient(0f, 0f, 0f, h.toFloat(), intArrayOf(Color.parseColor("#FFFFFF"), Color.parseColor("#F3F8FF"), Color.parseColor("#E3EEFF")), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
+        bg = LinearGradient(0f, 0f, 0f, h.toFloat(), intArrayOf(Color.parseColor("#FFFFFF"), Color.parseColor("#F4F8FF"), Color.parseColor("#E6F0FF")), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
         val r = max(w, h).toFloat()
-        radius = floatArrayOf(r * 0.56f, r * 0.52f, r * 0.40f)
+        radius = floatArrayOf(r * 0.46f, r * 0.50f, r * 0.30f)
         shaders = arrayOf(
-            RadialGradient(0f, 0f, radius[0], Tema.alpha(Tema.aksenTerang, 0.40f), Color.TRANSPARENT, Shader.TileMode.CLAMP),
-            RadialGradient(0f, 0f, radius[1], Tema.alpha(Color.parseColor("#9CCBFF"), 0.55f), Color.TRANSPARENT, Shader.TileMode.CLAMP),
-            RadialGradient(0f, 0f, radius[2], Tema.alpha(Tema.sian, 0.20f), Color.TRANSPARENT, Shader.TileMode.CLAMP)
+            cahaya(Tema.aksenTerang, 0.26f, radius[0]),
+            cahaya(Color.parseColor("#9CCBFF"), 0.40f, radius[1]),
+            cahaya(Tema.sian, 0.10f, radius[2])
         )
     }
 
     override fun onDraw(c: Canvas) {
         val w = width.toFloat(); val h = height.toFloat()
-        cat.shader = bg; c.drawRect(0f, 0f, w, h, cat); cat.shader = null
+        catLatar.shader = bg; c.drawRect(0f, 0f, w, h, catLatar)
         if (shaders.isEmpty()) return
         val pos = arrayOf(
-            floatArrayOf(w * (0.92f + 0.06f * sin(t)), h * (0.05f + 0.03f * cos(t))),
-            floatArrayOf(w * (0.02f + 0.08f * cos(t + 1f)), h * (0.97f + 0.02f * sin(t + 2f))),
-            floatArrayOf(w * (0.04f + 0.06f * sin(t + 4f)), h * (0.36f + 0.04f * cos(t)))
+            floatArrayOf(w * (0.96f + 0.04f * sin(t)), h * (0.04f + 0.02f * cos(t))),
+            floatArrayOf(w * (0.00f + 0.06f * cos(t + 1f)), h * (0.98f + 0.01f * sin(t + 2f))),
+            floatArrayOf(w * (0.02f + 0.04f * sin(t + 4f)), h * (0.40f + 0.03f * cos(t)))
         )
         for (i in shaders.indices) {
             c.save(); c.translate(pos[i][0], pos[i][1])
-            orb.shader = shaders[i]; c.drawCircle(0f, 0f, radius[i], orb); c.restore()
+            catCahaya.shader = shaders[i]; c.drawCircle(0f, 0f, radius[i], catCahaya); c.restore()
         }
-        orb.shader = null
-        // Ornamen: cincin tipis konsentris di pojok kanan atas, nyaris tak terlihat tetapi memberi kedalaman.
-        orb.style = Paint.Style.STROKE; orb.strokeWidth = context.dp(1f)
+        // Ornamen: cincin tipis konsentris di pojok kanan atas.
         val cx = w * 0.94f; val cy = h * 0.06f
         floatArrayOf(0.30f, 0.46f, 0.62f).forEachIndexed { i, f ->
-            orb.color = Tema.alpha(Tema.aksen, 0.11f - 0.03f * i); c.drawCircle(cx, cy, w * f, orb)
+            catCincin.color = Tema.alpha(Tema.aksen, 0.10f - 0.03f * i); c.drawCircle(cx, cy, w * f, catCincin)
         }
-        orb.style = Paint.Style.FILL
     }
 }
 
@@ -243,24 +247,27 @@ class KButton(ctx: Context, var gaya: Gaya = Gaya.UTAMA, var ikon: Ikon? = null)
 
     override fun onDraw(c: Canvas) {
         val w = width.toFloat(); val h = height.toFloat()
-        val r = h / 2f
         val sk = 1f - 0.03f * tekan
         c.save(); c.scale(sk, sk, w / 2f, h / 2f)
         if (!isEnabled) cat.alpha = 110 else cat.alpha = 255
         val pad = ctx().dp(7f)
-        rect.set(pad, pad, w - pad, h - pad)
+        // Pil selebar view (sejajar dengan kartu dan hero); ruang pad hanya di atas-bawah untuk cahaya.
+        rect.set(0f, pad, w, h - pad)
         val rr = rect.height() / 2f
         when (gaya) {
             Gaya.UTAMA -> {
                 // Cahaya biru lembut di bawah tombol, seluruhnya di dalam batas view (tiga lapis tembus pandang).
                 if (isEnabled) for (i in 3 downTo 1) {
-                    cat.shader = null; cat.style = Paint.Style.FILL; cat.color = Tema.alpha(Tema.aksen, 0.06f * (4 - i))
-                    val g = ctx().dp(1.3f * i); c.drawRoundRect(rect.left - g, rect.top - g + ctx().dp(2f), rect.right + g, rect.bottom + g + ctx().dp(2f), rr + g, rr + g, cat)
+                    cat.shader = null; cat.style = Paint.Style.FILL; cat.color = Tema.alpha(Tema.aksen, 0.07f * (4 - i))
+                    val g = ctx().dp(1.4f * i); c.drawRoundRect(rect.left + g * 0.6f, rect.top + ctx().dp(2.5f), rect.right - g * 0.6f, rect.bottom + g + ctx().dp(2f), rr, rr, cat)
                 }
                 cat.style = Paint.Style.FILL
+                // Setelah cat.color di atas, alpha paint tinggal ~20%: wajib dikembalikan sebelum menggambar shader,
+                // kalau tidak tombol utama tampak pucat seperti nonaktif.
+                cat.alpha = if (isEnabled) 255 else 110
                 cat.shader = LinearGradient(0f, rect.top, 0f, rect.bottom, Tema.aksenTerang, Tema.aksen, Shader.TileMode.CLAMP)
-                if (!isEnabled) cat.alpha = 110
                 c.drawRoundRect(rect, rr, rr, cat)
+                cat.alpha = 255
                 cat.shader = LinearGradient(0f, rect.top, 0f, rect.centerY(), Color.argb(80, 255, 255, 255), Color.argb(0, 255, 255, 255), Shader.TileMode.CLAMP)
                 c.drawRoundRect(rect, rr, rr, cat)
                 cat.shader = null
@@ -282,7 +289,7 @@ class KButton(ctx: Context, var gaya: Gaya = Gaya.UTAMA, var ikon: Ikon? = null)
         // Teks tidak boleh terpotong: kecilkan huruf sampai 12dp, tanggalkan ikon bila masih sempit, baru potong.
         var ik = ikon
         val lebarIkon = ctx().dp(32f)
-        val sisa = w - 2 * pad - ctx().dp(20f)
+        val sisa = w - ctx().dp(28f)
         val minUkuran = ctx().dp(12f)
         val awalUkuran = ctx().dp(16f)
         fun muat(adaIkon: Boolean): Boolean {
@@ -629,11 +636,13 @@ class KPill(ctx: Context) : View(ctx) {
 
 class KLogo(ctx: Context, private val resId: Int) : View(ctx) {
     private var gambar: Bitmap? = null
-    private val cat = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    // Paint ikon terpisah dari paint cincin: alpha cincin dulu bocor ke ikon sehingga logo berkedip.
+    private val catIkon = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val catCincin = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = ctx.dp(1.4f) }
     private val rect = RectF()
     private var fase = 0f
     private val anim = ValueAnimator.ofFloat(0f, 1f).apply {
-        duration = 2600; repeatCount = ValueAnimator.INFINITE; interpolator = DecelerateInterpolator()
+        duration = 2800; repeatCount = ValueAnimator.INFINITE; interpolator = android.view.animation.LinearInterpolator()
         addUpdateListener { fase = it.animatedValue as Float; invalidate() }
     }
     override fun onAttachedToWindow() { super.onAttachedToWindow(); anim.start() }
@@ -643,15 +652,18 @@ class KLogo(ctx: Context, private val resId: Int) : View(ctx) {
     }
     override fun onDraw(c: Canvas) {
         val w = width.toFloat(); val h = height.toFloat()
-        cat.style = Paint.Style.STROKE; cat.strokeWidth = context.dp(1.6f)
+        val ins = 0.16f   // ruang di sekeliling ikon untuk cincin, supaya cincin tidak terpotong batas view
         for (k in 0..1) {
             val f = (fase + k * 0.5f) % 1f
-            val g = f * w * 0.35f
-            cat.color = Tema.alpha(Tema.aksenTerang, 0.55f * (1f - f))
-            rect.set(-g + w * 0.08f, -g + h * 0.08f, w - w * 0.08f + g, h - h * 0.08f + g)
-            c.drawRoundRect(rect, w * 0.3f + g, w * 0.3f + g, cat)
+            val r = w * (0.5f - ins) + f * w * ins
+            catCincin.color = Tema.alpha(Tema.aksenTerang, 0.45f * (1f - f))
+            rect.set(w / 2f - r, h / 2f - r, w / 2f + r, h / 2f + r)
+            c.drawRoundRect(rect, r * 0.42f, r * 0.42f, catCincin)
         }
-        gambar?.let { rect.set(w * 0.08f, h * 0.08f, w * 0.92f, h * 0.92f); c.drawBitmap(it, null, rect, cat.apply { style = Paint.Style.FILL }) }
+        gambar?.let {
+            rect.set(w * ins, h * ins, w * (1f - ins), h * (1f - ins))
+            c.drawBitmap(it, null, rect, catIkon)
+        }
     }
 }
 
@@ -668,7 +680,7 @@ class KHero(ctx: Context, resId: Int) : View(ctx) {
     private var zoom = 1.03f
     private var seret = false
     private val tujuan = RectF()
-    private val filterBuram = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(0.55f) })
+    private val filterBuram = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(0.70f) })
     private val anim = ValueAnimator.ofFloat(0f, 1f).apply {
         duration = 7000; repeatCount = ValueAnimator.INFINITE; repeatMode = ValueAnimator.REVERSE; interpolator = AccelerateDecelerateInterpolator()
         addUpdateListener { f = it.animatedValue as Float; if (!seret) p = 0.28f + 0.44f * f; zoom = 1.03f + 0.05f * f; invalidate() }
@@ -690,11 +702,38 @@ class KHero(ctx: Context, resId: Int) : View(ctx) {
         if (w <= 0 || sesudah != null) return
         val b = BitmapFactory.decodeResource(resources, id) ?: return
         sesudah = b
-        val kecil = Bitmap.createScaledBitmap(b, max(8, b.width / 16), max(8, b.height / 16), true)
-        sebelum = Bitmap.createScaledBitmap(kecil, b.width, b.height, true)
+        sebelum = buramHalus(b)
     }
 
     private fun isiRect() { rect.set(0f, 0f, width.toFloat(), height.toFloat()) }
+
+    /**
+     * Blur lembut: perkecil dengan rata-rata area, kaburkan kotak dua kali, lalu perbesar halus.
+     * Cara lama (perkecil 16x lalu perbesar langsung) menghasilkan pola mosaik kasar, bukan blur.
+     */
+    private fun buramHalus(b: Bitmap): Bitmap {
+        val w = max(8, b.width / 5); val h = max(8, b.height / 5)
+        var kecil = Bitmap.createScaledBitmap(b, w * 2, h * 2, true)
+        kecil = Bitmap.createScaledBitmap(kecil, w, h, true)
+        val px = IntArray(w * h); kecil.getPixels(px, 0, w, 0, 0, w, h)
+        repeat(2) { kotakBuram(px, w, h, 4, true); kotakBuram(px, w, h, 4, false) }
+        kecil.setPixels(px, 0, w, 0, 0, w, h)
+        return Bitmap.createScaledBitmap(kecil, b.width, b.height, true)
+    }
+
+    private fun kotakBuram(px: IntArray, w: Int, h: Int, r: Int, horizontal: Boolean) {
+        val n = if (horizontal) w else h; val garis = if (horizontal) h else w
+        val buf = IntArray(n)
+        for (g in 0 until garis) {
+            for (i in 0 until n) buf[i] = if (horizontal) px[g * w + i] else px[i * w + g]
+            for (i in 0 until n) {
+                var a = 0; var rr = 0; var gg = 0; var bb = 0; var k = 0
+                for (j in max(0, i - r)..min(n - 1, i + r)) { val v = buf[j]; a += v ushr 24; rr += (v shr 16) and 255; gg += (v shr 8) and 255; bb += v and 255; k++ }
+                val o = ((a / k) shl 24) or ((rr / k) shl 16) or ((gg / k) shl 8) or (bb / k)
+                if (horizontal) px[g * w + i] = o else px[i * w + g] = o
+            }
+        }
+    }
 
     private fun gambarFoto(c: Canvas, b: Bitmap, filter: ColorMatrixColorFilter?) {
         val vw = width.toFloat(); val vh = height.toFloat()
@@ -723,7 +762,7 @@ class KHero(ctx: Context, resId: Int) : View(ctx) {
         val g = GambarIkon.cat(context, Tema.aksen, 2.2f)
         GambarIkon.gambar(c, Ikon.PANAH, x + context.dp(5f), cy, context.dp(12f), g)
         c.save(); c.scale(-1f, 1f, x, cy); GambarIkon.gambar(c, Ikon.PANAH, x + context.dp(5f), cy, context.dp(12f), g); c.restore()
-        kapsul(c, "SEBELUM", context.dp(12f), context.dp(12f), Color.argb(200, 255, 255, 255), Tema.ink0)
+        kapsul(c, "SEBELUM", context.dp(12f), context.dp(12f), Color.argb(235, 255, 255, 255), Tema.teks)
         val tw = tp.apply { typeface = Typeface.DEFAULT_BOLD; textSize = context.dp(10.5f); letterSpacing = 0.08f }.measureText("SESUDAH")
         kapsul(c, "SESUDAH", w - context.dp(12f) - tw - context.dp(24f), context.dp(12f), Tema.aksen, Color.WHITE)
         tp.letterSpacing = 0f
@@ -751,30 +790,40 @@ class KHero(ctx: Context, resId: Int) : View(ctx) {
 }
 
 /**
- * Bilah navigasi bawah gaya iOS: pil putih mengambang, penanda biru meluncur ke tab terpilih.
+ * Bilah navigasi bawah gaya iOS: pil putih mengambang. Penanda biru meluncur dengan sedikit membal ke tab
+ * terpilih, ikon terpilih membesar dan melompat kecil, warna ikon dan label beralih mulus.
  * Ikon dan label digambar di dalam batas tiap item, jadi tidak ada yang terpotong atau tertutup.
  * [onPick] mengembalikan true bila pilihan boleh berpindah (false untuk item yang hanya membuka dialog).
  */
 class KNavBar(ctx: Context, private val item: List<Pair<Ikon, String>>, aktif: Int, private val onPick: (Int) -> Boolean) : View(ctx) {
     private var aktif = aktif
     private var pos = aktif.toFloat()
+    private var lompat = 0f
     private val cat = Paint(Paint.ANTI_ALIAS_FLAG)
     private val huruf = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.DEFAULT_BOLD; textSize = ctx.dp(11f); textAlign = Paint.Align.CENTER }
-    private val gOn = GambarIkon.cat(ctx, Tema.aksen, 2f)
-    private val gOff = GambarIkon.cat(ctx, Tema.teks2, 1.9f)
+    private val garis = GambarIkon.cat(ctx, Tema.teks2, 2f)
     private val rect = RectF()
-    private val anim = ValueAnimator()
+    private val animPos = ValueAnimator()
+    private val animLompat = ValueAnimator.ofFloat(0f, 1f).apply { duration = 380; addUpdateListener { lompat = it.animatedValue as Float; invalidate() } }
+    private val warna = android.animation.ArgbEvaluator()
     private val tinggiBar = ctx.dp(68f)
     private val sisi = ctx.dp(3f)
+    private var tekanIdx = -1
 
-    override fun onMeasure(wm: Int, hm: Int) = setMeasuredDimension(MeasureSpec.getSize(wm), (tinggiBar + ctx().dp(18f)).toInt())
     private fun ctx() = context
+    override fun onMeasure(wm: Int, hm: Int) = setMeasuredDimension(MeasureSpec.getSize(wm), (tinggiBar + ctx().dp(18f)).toInt())
 
-    fun pilih(i: Int) {
-        if (i == aktif) return
+    /** Memindahkan penanda ke tab [i]. Dipanggil dari dalam (ketukan) maupun dari luar saat layar berganti. */
+    fun pilih(i: Int, animasi: Boolean = true) {
+        if (i == aktif && abs(pos - i) < 0.001f) return
         val dari = pos; aktif = i
-        anim.cancel(); anim.setFloatValues(dari, i.toFloat()); anim.duration = 260; anim.interpolator = DecelerateInterpolator()
-        anim.removeAllUpdateListeners(); anim.addUpdateListener { pos = it.animatedValue as Float; invalidate() }; anim.start()
+        animPos.cancel()
+        if (!animasi) { pos = i.toFloat(); invalidate(); return }
+        animPos.setFloatValues(dari, i.toFloat()); animPos.duration = 340
+        animPos.interpolator = android.view.animation.OvershootInterpolator(1.1f)
+        animPos.removeAllUpdateListeners(); animPos.addUpdateListener { pos = it.animatedValue as Float; invalidate() }
+        animPos.start()
+        animLompat.cancel(); animLompat.start()
     }
 
     override fun onDraw(c: Canvas) {
@@ -783,39 +832,71 @@ class KNavBar(ctx: Context, private val item: List<Pair<Ikon, String>>, aktif: I
         val rr = tinggiBar / 2f
         cat.style = Paint.Style.FILL; cat.shader = null
         for (i in 6 downTo 1) {
-            cat.color = Color.argb(10, 30, 80, 170)
-            c.drawRoundRect(kiri + ctx().dp(2f), atas + ctx().dp(1.6f * i), kanan - ctx().dp(2f), bawah + ctx().dp(1.6f * i), rr, rr, cat)
+            cat.color = Color.argb(5, 30, 80, 170)
+            c.drawRoundRect(kiri + ctx().dp(3f), atas + ctx().dp(1.3f * i), kanan - ctx().dp(3f), bawah + ctx().dp(1.3f * i), rr, rr, cat)
         }
         rect.set(kiri, atas, kanan, bawah)
-        cat.color = Color.argb(247, 255, 255, 255); c.drawRoundRect(rect, rr, rr, cat)
+        cat.color = Color.argb(246, 255, 255, 255); c.drawRoundRect(rect, rr, rr, cat)
         cat.style = Paint.Style.STROKE; cat.strokeWidth = ctx().dp(1f); cat.color = Tema.tepiRedup; c.drawRoundRect(rect, rr, rr, cat)
         val iw = (kanan - kiri) / item.size
-        // Penanda terpilih.
         cat.style = Paint.Style.FILL
-        rect.set(kiri + pos * iw + ctx().dp(6f), atas + ctx().dp(7f), kiri + (pos + 1) * iw - ctx().dp(6f), bawah - ctx().dp(7f))
-        cat.color = Tema.alpha(Tema.aksen, 0.12f); c.drawRoundRect(rect, rect.height() / 2f, rect.height() / 2f, cat)
+        val lebarTekan = if (tekanIdx >= 0) ctx().dp(2f) else 0f
+        rect.set(kiri + pos * iw + ctx().dp(6f) + lebarTekan, atas + ctx().dp(7f) + lebarTekan, kiri + (pos + 1) * iw - ctx().dp(6f) - lebarTekan, bawah - ctx().dp(7f) - lebarTekan)
+        cat.color = Tema.alpha(Tema.aksen, 0.13f); c.drawRoundRect(rect, rect.height() / 2f, rect.height() / 2f, cat)
         for (i in item.indices) {
-            val on = abs(pos - i) < 0.5f
+            val t = 1f - min(1f, abs(pos - i))
+            val col = warna.evaluate(t, Tema.teks2, Tema.aksen) as Int
             val cx = kiri + iw * i + iw / 2f
-            GambarIkon.gambar(c, item[i].first, cx, atas + ctx().dp(26f), ctx().dp(22f), if (on) gOn else gOff)
-            huruf.color = if (on) Tema.aksen else Tema.teks2
-            val t = TextUtils.ellipsize(item[i].second, huruf, iw - ctx().dp(12f), TextUtils.TruncateAt.END).toString()
-            c.drawText(t, cx, atas + ctx().dp(55f), huruf)
+            val dy = if (i == aktif) -ctx().dp(3f) * sin(Math.PI * lompat).toFloat() else 0f
+            val skala = 1f + 0.12f * t
+            c.save(); c.translate(cx, atas + ctx().dp(26f) + dy); c.scale(skala, skala)
+            garis.color = col
+            GambarIkon.gambar(c, item[i].first, 0f, 0f, ctx().dp(22f), garis)
+            c.restore()
+            huruf.color = col
+            val tx = TextUtils.ellipsize(item[i].second, huruf, iw - ctx().dp(12f), TextUtils.TruncateAt.END).toString()
+            c.drawText(tx, cx, atas + ctx().dp(55f), huruf)
         }
     }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
+        val iw = (width - 2 * sisi) / item.size
+        val i = ((e.x - sisi) / iw).toInt().coerceIn(0, item.size - 1)
         when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> return true
+            MotionEvent.ACTION_DOWN -> { tekanIdx = i; invalidate(); return true }
             MotionEvent.ACTION_UP -> {
-                val iw = (width - 2 * sisi) / item.size
-                val i = ((e.x - sisi) / iw).toInt().coerceIn(0, item.size - 1)
+                tekanIdx = -1; invalidate()
                 performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
                 if (onPick(i)) pilih(i)
                 return true
             }
+            MotionEvent.ACTION_CANCEL -> { tekanIdx = -1; invalidate(); return true }
         }
         return true
+    }
+}
+
+/** Penanda fitur kecil (bukan tombol): isian biru lembut, ikon centang, teks selalu muat. */
+class KTag(ctx: Context, private val label: String) : View(ctx) {
+    private val cat = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val huruf = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL); color = Tema.aksen }
+    private val garis = GambarIkon.cat(ctx, Color.WHITE, 1.8f)
+    private val rect = RectF()
+    override fun onDraw(c: Canvas) {
+        val w = width.toFloat(); val h = height.toFloat()
+        cat.style = Paint.Style.FILL; cat.color = Tema.alpha(Tema.aksen, 0.09f)
+        c.drawRoundRect(0f, 0f, w, h, h / 2f, h / 2f, cat)
+        val ikon = context.dp(18f); val celah = context.dp(8f)
+        var u = context.dp(13f)
+        huruf.textSize = u
+        val maks = w - context.dp(28f) - ikon - celah
+        while (huruf.measureText(label) > maks && u > context.dp(10f)) { u -= context.dp(0.5f); huruf.textSize = u }
+        val tw = huruf.measureText(label)
+        val x0 = (w - (ikon + celah + tw)) / 2f
+        cat.color = Tema.aksen; c.drawCircle(x0 + ikon / 2f, h / 2f, ikon / 2f, cat)
+        GambarIkon.gambar(c, Ikon.CEK, x0 + ikon / 2f, h / 2f, ikon * 0.56f, garis)
+        val fm = huruf.fontMetrics
+        c.drawText(label, x0 + ikon + celah, h / 2f - (fm.ascent + fm.descent) / 2f, huruf)
     }
 }
 

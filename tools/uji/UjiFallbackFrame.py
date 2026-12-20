@@ -83,4 +83,12 @@ assert "BuildRevoke(types.StatusBroadcastJID" in wa and "StatusJidList: penerima
 assert "catatKirim(id, video, penerima)" in wa, "status terkirim harus dicatat agar bisa dihapus"
 assert "private fun statusScreen" in main and "Wa.hapus(" in main, "UI harus bisa menghapus status"
 assert "terapkanKualitasAsli" in main, "harus ada tombol Pertahankan kualitas asli"
+# Desain: alpha Paint tidak boleh bocor antar gambar (bug yang membuat tombol utama pucat dan logo berkedip).
+kanvas = (root / "app/src/main/java/id/jernih/Kanvas.kt").read_text(encoding="utf-8")
+assert "catIkon" in kanvas and "catCincin" in kanvas, "logo harus memakai paint terpisah dari cincin"
+assert "cat.alpha = if (isEnabled) 255 else 110" in kanvas, "alpha tombol utama harus dikembalikan sebelum menggambar gradien"
+assert "private fun buramHalus" in kanvas, "sisi sebelum hero harus blur halus, bukan mosaik"
+assert "class KNavBar" in kanvas and "fun pilih(i: Int, animasi: Boolean" in kanvas, "bilah navigasi harus bisa meluncur"
+assert "private fun pudarkanLayarLama" in main and "private fun tampilNav" in main, "navigasi harus persisten dengan transisi halus"
+assert "AlertDialog.Builder" not in main, "dialog harus memakai PixDialog"
 print("PASS: encoder strategy, codec diagnostics, clip bounds, UI palette, and fallback shader regression")
