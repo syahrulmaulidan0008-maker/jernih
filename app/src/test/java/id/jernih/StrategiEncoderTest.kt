@@ -8,23 +8,23 @@ import org.junit.Test
 class StrategiEncoderTest {
     @Test
     fun urutanFallbackMemisahkanSoftwareDariHardware() {
-        assertEquals(StrategiEncoder.Jalur.SOFTWARE_SAJA, StrategiEncoder.untukTahap(1)!!.jalur)
+        assertEquals(StrategiEncoder.Jalur.DEFAULT, StrategiEncoder.untukTahap(1)!!.jalur)
         assertEquals(StrategiEncoder.Jalur.SOFTWARE_SAJA, StrategiEncoder.untukTahap(2)!!.jalur)
-        assertEquals(StrategiEncoder.Jalur.DEFAULT, StrategiEncoder.untukTahap(3)!!.jalur)
+        assertEquals(StrategiEncoder.Jalur.SOFTWARE_SAJA, StrategiEncoder.untukTahap(3)!!.jalur)
         assertEquals(StrategiEncoder.Jalur.DEFAULT, StrategiEncoder.untukTahap(4)!!.jalur)
     }
 
     @Test
     fun fallbackMencobaVbrDanCbr() {
         assertEquals(StrategiEncoder.ModeBitrate.VBR, StrategiEncoder.untukTahap(1)!!.modeBitrate)
-        assertEquals(StrategiEncoder.ModeBitrate.CBR, StrategiEncoder.untukTahap(2)!!.modeBitrate)
+        assertEquals(StrategiEncoder.ModeBitrate.VBR, StrategiEncoder.untukTahap(2)!!.modeBitrate)
         assertEquals(StrategiEncoder.ModeBitrate.CBR, StrategiEncoder.untukTahap(3)!!.modeBitrate)
         assertEquals(StrategiEncoder.ModeBitrate.VBR, StrategiEncoder.untukTahap(4)!!.modeBitrate)
     }
 
     @Test
     fun fallbackTidakMengubahPilihanResolusiDanFpsPengguna() {
-        val fallback = StrategiEncoder.untukTahap(1)!!
+        val fallback = StrategiEncoder.untukTahap(2)!!
         assertEquals(Perencana.RES_720, StrategiEncoder.modeResolusiEfektif(fallback, 1080))
         assertEquals(Perencana.RES_OTOMATIS, StrategiEncoder.modeResolusiEfektif(fallback, 720))
         assertEquals(Perencana.RES_OTOMATIS, StrategiEncoder.modeResolusiEfektif(fallback, 480))
@@ -43,7 +43,8 @@ class StrategiEncoderTest {
 
     @Test
     fun fallbackTidakJatuhKeResolusiRendahSebelumTahapTerakhir() {
-        for (t in 1..3) assertEquals(720, StrategiEncoder.untukTahap(t)!!.batasSisiPendek)
+        assertEquals(1080, StrategiEncoder.untukTahap(1)!!.batasSisiPendek)
+        for (t in 2..3) assertEquals(720, StrategiEncoder.untukTahap(t)!!.batasSisiPendek)
         assertEquals(480, StrategiEncoder.untukTahap(4)!!.batasSisiPendek)
     }
 

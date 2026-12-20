@@ -19,11 +19,11 @@ internal object StrategiEncoder {
 
     private val profil = listOf(
         Profil(0, null, null, Jalur.DEFAULT, ModeBitrate.VBR, true),
-        // Fallback tetap memakai bitrate rencana dan resolusi 720p supaya video tidak jatuh ke 360p
-        // yang membuat hasil pucat dan hanya sekitar 1 MB. Hanya jalur encoder dan mode bitrate yang berganti.
-        Profil(1, 720, 30, Jalur.SOFTWARE_SAJA, ModeBitrate.VBR, true),
-        Profil(2, 720, 30, Jalur.SOFTWARE_SAJA, ModeBitrate.CBR, true),
-        Profil(3, 720, 30, Jalur.DEFAULT, ModeBitrate.CBR, true),
+        // Tahap 1: encoder hardware yang sama tetapi 30 fps, supaya resolusi 1080p tetap terjaga bila 60 fps gagal.
+        // Tahap 2-3: encoder software 720p/30 dengan bitrate rencana (dibatasi 12 Mbps di tahap software).
+        Profil(1, 1080, 30, Jalur.DEFAULT, ModeBitrate.VBR, true),
+        Profil(2, 720, 30, Jalur.SOFTWARE_SAJA, ModeBitrate.VBR, true),
+        Profil(3, 720, 30, Jalur.SOFTWARE_SAJA, ModeBitrate.CBR, true),
         // Upaya terakhir: bitrate bawaan codec (beberapa encoder vendor menolak bitrate kustom).
         Profil(4, 480, 30, Jalur.DEFAULT, ModeBitrate.VBR, false)
     )

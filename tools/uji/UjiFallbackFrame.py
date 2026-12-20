@@ -30,9 +30,9 @@ assert "val selector = selectorKompatibel(" in main
 assert "hanyaSoftware = strategi.jalur == StrategiEncoder.Jalur.SOFTWARE_SAJA" in main
 assert "setEncoderPerformanceParameters(VideoEncoderSettings.RATE_UNSET, VideoEncoderSettings.RATE_UNSET)" in main
 assert "ModeBitrate.CBR" in strategy and "ModeBitrate.VBR" in strategy
-assert "Profil(1, 720, 30, Jalur.SOFTWARE_SAJA" in strategy
+assert "Profil(1, 1080, 30, Jalur.DEFAULT" in strategy
 assert "Profil(2, 720, 30, Jalur.SOFTWARE_SAJA" in strategy
-assert "Profil(3, 720, 30, Jalur.DEFAULT" in strategy
+assert "Profil(3, 720, 30, Jalur.SOFTWARE_SAJA" in strategy
 assert "Profil(4, 480, 30, Jalur.DEFAULT" in strategy
 assert "StrategiEncoder.untukTahap(tahapBerikut)" in main
 assert "tahapCadangan < 4" in main

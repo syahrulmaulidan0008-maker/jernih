@@ -1556,7 +1556,8 @@ class MainActivity : Activity(), wa.Events {
         } else resIdx
         val modeFpsEfektif = StrategiEncoder.modeFpsEfektif(strategi, fpsIdx)
         val rc = rencana(modeResEfektif, modeFpsEfektif)
-        val br = rc.bitrate
+        // Encoder software di HP ini hanya menerima sampai 12 Mbps; tanpa pembatasan, tahap software tidak punya kandidat.
+        val br = if (strategi.jalur == StrategiEncoder.Jalur.SOFTWARE_SAJA) min(rc.bitrate, 12_000_000) else rc.bitrate
         aurora?.jeda(true)
         // Saat preview digeser tepat ke ujung video, helper mengambil segmen terakhir yang utuh.
         val rentangKlip = RentangKlip.hitung(startUs, lenMs, durUs)
@@ -1687,8 +1688,8 @@ class MainActivity : Activity(), wa.Events {
                     }
                     // Faststart hanya memindahkan indeks MP4; video/audio tidak dikompresi ulang.
                     Faststart.perbaiki(f)
-                    hasil = Periksa.video(f, mbBatas)
-                    if (hasil?.ok != true) throw IllegalStateException("Sumber tidak lolos pemeriksaan kompatibilitas")
+                    hasil = Periksa.video(f, mbBatas, salinan = true)
+                    if (hasil?.ok != true) throw IllegalStateException("Sumber tidak lolos pemeriksaan kompatibilitas: " + (hasil?.kritis?.joinToString("; ") ?: "tanpa hasil"))
                 } catch (e: Throwable) {
                     gagal = e
                 }

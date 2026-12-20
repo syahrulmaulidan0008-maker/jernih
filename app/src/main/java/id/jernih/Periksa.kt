@@ -14,7 +14,8 @@ object Periksa {
 
     private fun angka(fm: MediaFormat, k: String): Float = try { fm.getInteger(k).toFloat() } catch (e: Exception) { try { fm.getFloat(k) } catch (e2: Exception) { 0f } }
 
-    fun video(f: File, batasMb: Int): Hasil {
+    /** salinan = true untuk file sumber yang disalin apa adanya: gagal membaca frame hanya jadi peringatan. */
+    fun video(f: File, batasMb: Int, salinan: Boolean = false): Hasil {
         val kritis = ArrayList<String>()
         val warn = ArrayList<String>()
         if (!f.exists() || f.length() < 2048) return Hasil(listOf("File hasil tidak ada atau kosong"), emptyList(), "")
@@ -52,7 +53,10 @@ object Periksa {
                 val nama = arrayOf("awal", "tengah", "akhir")
                 for (i in titik.indices) {
                     val frame = try { retriever.getFrameAtTime(titik[i] * 1000, MediaMetadataRetriever.OPTION_CLOSEST) } catch (_: Exception) { null }
-                    if (frame == null) kritis.add("Gambar di bagian ${nama[i]} video tidak bisa dibaca")
+                    if (frame == null) {
+                        val pesan = "Gambar di bagian ${nama[i]} video tidak bisa dibaca"
+                        if (salinan) warn.add(pesan) else kritis.add(pesan)
+                    }
                     else if (!frame.isRecycled) frame.recycle()
                 }
             }
