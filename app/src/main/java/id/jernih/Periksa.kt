@@ -8,7 +8,7 @@ import kotlin.math.max
 
 /** Pemeriksaan ketat hasil video sebelum dikirim. */
 object Periksa {
-    class Hasil(val kritis: List<String>, val peringatan: List<String>, val ringkas: String) {
+    class Hasil(val kritis: List<String>, val peringatan: List<String>, val ringkas: String, val durasiMs: Long = 0L) {
         val ok get() = kritis.isEmpty()
     }
 
@@ -75,6 +75,6 @@ object Periksa {
         val mb = f.length() / 1048576.0
         if (batasMb > 0 && f.length() > batasMb * 1048576L) kritis.add("Ukuran ${"%.1f".format(mb)} MB melebihi batas $batasMb MB")
         val ringkas = "H.264 ${w}x$h, ${"%.0f".format(fps)} fps, ${"%.1f".format(mb)} MB, ${durMs / 1000} dtk"
-        return Hasil(kritis, warn, ringkas)
+        return Hasil(kritis, warn, ringkas, durMs)
     }
 }

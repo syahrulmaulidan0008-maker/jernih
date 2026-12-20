@@ -1698,7 +1698,11 @@ class MainActivity : Activity(), wa.Events {
                         f.delete()
                         beres()
                         note("Sumber tidak dapat dipertahankan langsung; Pixora mencoba ekspor kompatibel...")
-                        exportVideo(startUs, lenMs, false, ulang, tahapCadangan, paksaEncode = true)
+                        exportVideo(
+                            startUs, lenMs, false, ulang, tahapCadangan, paksaEncode = true,
+                            riwayatEncoder = riwayatEncoder + ("Salin langsung gagal: " +
+                                (gagal?.message ?: gagal?.toString() ?: hasil?.kritis?.joinToString("; ") ?: "alasan tidak diketahui"))
+                        )
                     } else {
                         val rp = hasil!!
                         val lanjutKirim = kirimSetelah
@@ -1787,14 +1791,23 @@ class MainActivity : Activity(), wa.Events {
                                     cmpBar?.apply { isEnabled = true; progress = 0 }
                                     bandingkan(0)
                                     val bpsAsli = Perencana.bpsSumber(sumberVideo())
-                                    val bpsHasil = if (lenMs > 0) f.length() * 8.0 / (lenMs / 1000.0) else 0.0
+                                    val bpsHasil = if (rp.durasiMs > 0L) f.length() * 8.0 / (rp.durasiMs / 1000.0) else 0.0
                                     val banding = if (bpsAsli > 0.0 && bpsHasil > 0.0) {
                                         val rendah = bpsHasil < bpsAsli * 0.95
                                         " Asli ${"%.1f".format(bpsAsli / 1e6)} Mbps, hasil ${"%.1f".format(bpsHasil / 1e6)} Mbps" +
                                             (if (rendah) " (PERHATIAN: lebih rendah dari asli)." else " (tidak lebih rendah dari asli).")
                                     } else ""
                                     val infoCadangan = if (tahapCadangan > 0) " Encoder utama gagal di HP ini, jadi hasil memakai ${rc.resolusi}p (tahap $tahapCadangan)." else ""
-                                    note("Video siap: ${rp.ringkas}.$banding$infoCadangan" + if (rp.peringatan.isNotEmpty()) " Catatan: ${rp.peringatan.joinToString("; ")}." else " Semua pemeriksaan lolos.")
+                                    note("Video siap: ${rp.ringkas}.$banding$infoCadangan" + if (rp.peringatan.isNotEmpty()) " Catatan: ${rp.peringatan.joinToString("; ")}." else if (tahapCadangan > 0 || riwayatEncoder.isNotEmpty()) "" else " Semua pemeriksaan lolos.")
+                                    if (riwayatEncoder.isNotEmpty()) {
+                                        // Penyebab kegagalan tahap sebelumnya tetap bisa dibaca walau tahap cadangan berhasil.
+                                        detailEksporTerakhir = riwayatEncoder.joinToString("\n\n---\n\n").take(10000)
+                                        info.text = "${info.text}\nKetuk pesan ini untuk detail teknis."
+                                        info.maxLines = 7
+                                        info.ellipsize = TextUtils.TruncateAt.END
+                                        info.setOnClickListener { detailEksporTerakhir?.let { tampilkanDetailGalatEkspor(it) } }
+                                        info.isClickable = true; info.isFocusable = true
+                                    }
                                     if (lanjutKirim) kirimDialog() else if (lanjutSimpan) simpanKeGaleri()
                                 }
                             }

@@ -88,16 +88,16 @@ jobs:
       - name: Simpan APK sebagai artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Pixora-3.13.0-apk-${{ github.run_number }}
+          name: Pixora-3.13.1-apk-${{ github.run_number }}
           path: hasil/*.apk
           if-no-files-found: error
           retention-days: 30
       - name: Unggah APK ke Release
         run: |
           if [ "${{ steps.signing.outputs.signed }}" = "true" ]; then
-            gh release create v${{ github.run_number }} hasil/*.apk -t "Pixora 3.13.0 - APK rilis" -n "APK Pixora 3.13.0 yang ditandatangani untuk distribusi."
+            gh release create v${{ github.run_number }} hasil/*.apk -t "Pixora 3.13.1 - APK rilis" -n "APK Pixora 3.13.1 yang ditandatangani untuk distribusi."
           else
-            gh release create uji-${{ github.run_number }} hasil/*.apk -t "Pixora 3.13.0 - APK uji" -n "APK debug ditandatangani debug key Android; untuk pengujian, bukan distribusi Play Store."
+            gh release create uji-${{ github.run_number }} hasil/*.apk -t "Pixora 3.13.1 - APK uji" -n "APK debug ditandatangani debug key Android; untuk pengujian, bukan distribusi Play Store."
           fi
         env:
           GH_TOKEN: ${{ github.token }}
