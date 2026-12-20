@@ -40,4 +40,13 @@ class PembaruanTest {
         assertNull(Kontak.bersihNama("   "))
         assertNull(Kontak.bersihNama("@"))
     }
+
+    @Test
+    fun nomorWhatsappDiubahKeFormatInternasional() {
+        assertEquals("6285182135965", Kontak.nomorInternasional("085182135965"))
+        assertEquals("6285182135965", Kontak.nomorInternasional("+62 851-8213-5965"))
+        assertEquals("6285182135965", Kontak.nomorInternasional("6285182135965"))
+        assertNull(Kontak.nomorInternasional(""))
+        assertNull(Kontak.nomorInternasional("0812"))
+    }
 }
