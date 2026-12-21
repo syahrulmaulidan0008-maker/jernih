@@ -111,3 +111,15 @@ assert "vec3 bikubikTajam(vec2 p)" in efek and "gl_FragColor = vec4(bikubikTajam
 assert "const float PUNCAK_CAS = -0.137931;" in efek
 assert "val arahRes = if (r.resolusi != awalP)" in main
 print("PASS: pembesar CAS dan label arah resolusi")
+
+# Naikkan FPS (Beta): tab, layar, mesin, dan pemeriksaan hasil.
+naik = (root / "app/src/main/java/id/jernih/PenaikFps.kt").read_text(encoding="utf-8")
+gerak = (root / "app/src/main/java/id/jernih/Gerakan.kt").read_text(encoding="utf-8")
+assert "Ikon.VIDEO to \"FPS\"" in main and "3 -> if (layar != 8) naikFps() else return false" in main
+assert "private fun naikFps()" in main and "private fun mulaiNaikFps" in main and "private fun tampilHasilNaikFps" in main
+assert "q == 7" in main and "q == 8" in main and "5, 7, 8 -> home()" in main
+assert "FpsBaca.baca(this, uriGaleri)" in main, "hasil harus diperiksa ulang dari berkas di galeri"
+assert "NaikFpsRumus.antara(rPrev, r, k, opsi.fps)" in naik and "Gerakan.perkirakan(lumaPrev, lumaCur, lw, lh)" in naik
+assert "EGLExt.eglPresentationTimeANDROID" in naik and "signalEndOfInputStream" in naik
+assert "const val JANGKAU = 12" in gerak and "fun kemas(m: Medan)" in gerak
+print("PASS: Naikkan FPS (Beta)")

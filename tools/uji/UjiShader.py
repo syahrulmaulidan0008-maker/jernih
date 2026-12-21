@@ -1,4 +1,4 @@
-"""Memvalidasi semua shader GLSL ES 1.00 di JernihEffect.kt dengan glslangValidator.
+"""Memvalidasi semua shader GLSL ES 1.00 di JernihEffect.kt dan NaikFpsGl.kt dengan glslangValidator.
 
 Shader yang gagal dikompilasi di HP membuat ekspor jatuh ke jalur cadangan, jadi kesalahan sintaks
 harus tertangkap di build. Bila glslangValidator tidak terpasang, skrip melewati pengujian dan keluar 0.
@@ -11,7 +11,8 @@ import tempfile
 from pathlib import Path
 
 root = Path(__file__).resolve().parents[2]
-sumber = (root / "app/src/main/java/id/jernih/JernihEffect.kt").read_text(encoding="utf-8")
+BERKAS = ("JernihEffect.kt", "NaikFpsGl.kt")
+sumber = "\n".join((root / "app/src/main/java/id/jernih" / b).read_text(encoding="utf-8") for b in BERKAS)
 validator = shutil.which("glslangValidator")
 if validator is None:
     print("SKIP: glslangValidator tidak terpasang")

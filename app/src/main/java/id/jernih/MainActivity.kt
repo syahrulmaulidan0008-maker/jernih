@@ -241,7 +241,7 @@ class MainActivity : Activity(), wa.Events {
     override fun onBackPressed() {
         when (layar) {
             4 -> kembali()
-            5, 7 -> home()
+            5, 7, 8 -> home()
             2 -> { hentiLayanan(); connectScreen() }
             else -> super.onBackPressed()
         }
@@ -572,6 +572,7 @@ class MainActivity : Activity(), wa.Events {
             0 -> if (layar != 3) home() else return false
             1 -> if (layar != 5) galeri(0) else return false
             2 -> if (layar != 6) statusScreen() else return false
+            3 -> if (layar != 8) naikFps() else return false
             else -> if (layar != 7) tentang() else return false
         }
         return true
@@ -580,7 +581,7 @@ class MainActivity : Activity(), wa.Events {
     private fun tampilNav(aktif: Int) {
         var bar = navBar
         if (bar == null) {
-            bar = KNavBar(this, listOf(Ikon.BERANDA to "Beranda", Ikon.GALERI to "Galeri", Ikon.RIWAYAT to "Status", Ikon.INFO to "Tentang"), aktif) { navPilih(it) }
+            bar = KNavBar(this, listOf(Ikon.BERANDA to "Beranda", Ikon.GALERI to "Galeri", Ikon.RIWAYAT to "Status", Ikon.VIDEO to "FPS", Ikon.INFO to "Tentang"), aktif) { navPilih(it) }
             isi.addView(bar, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply { setMargins(d(14), 0, d(14), d(4)) })
             navBar = bar
         }
@@ -672,10 +673,255 @@ class MainActivity : Activity(), wa.Events {
         }
     }
 
+    // ---------- Naikkan FPS (Beta) ----------
+    private var fpsUri: Uri? = null
+    private var fpsInfo: FpsBaca.Info? = null
+    private var fpsTargetIdx = 0
+    private var fpsResIdx = 0
+    private var fpsRasioIdx = 0
+    private var fpsIsi = true
+    private var fpsRasioKustom: Pair<Int, Int>? = null
+    @Volatile private var fpsBerjalan = false
+    @Volatile private var fpsBatal = false
+
+    private val fpsTarget = intArrayOf(60, 90, 120)
+    private val fpsSisi = intArrayOf(0, 480, 720, 1080, 1440, 2160)
+    private val fpsRasioNama = listOf("Asli", "9:16", "1:1", "4:5", "5:4", "3:4", "4:3", "2:3", "3:2", "16:9", "21:9", "1:2", "2:1", "Kustom")
+    private val fpsRasioNilai = listOf(0 to 0, 9 to 16, 1 to 1, 4 to 5, 5 to 4, 3 to 4, 4 to 3, 2 to 3, 3 to 2, 16 to 9, 21 to 9, 1 to 2, 2 to 1, 0 to 0)
+
+    private fun rasioSekarang(): Pair<Int, Int> =
+        if (fpsRasioIdx == fpsRasioNama.size - 1) (fpsRasioKustom ?: (0 to 0)) else fpsRasioNilai[fpsRasioIdx]
+
+    private fun naikFps() {
+        layar = 8
+        screen("Naikkan FPS", scroll = true, withInfo = false, back = true, nav = 3, aksiKembali = { home() })
+
+        val kIntro = kartu()
+        text("Naikkan FPS (Beta)", 18f, gelap, kIntro).apply { gravity = Gravity.START; typeface = Typeface.DEFAULT_BOLD }
+        text("Eksperimen: Pixora membuat frame baru dari gerakan video, misalnya 30 menjadi 60 fps. Hasil disimpan ke galeri dan tidak dikirim ke WhatsApp. Setelah itu Pixora memeriksa berapa fps yang benar-benar terbaca di berkas hasil.", 13f, redup, kIntro).gravity = Gravity.START
+        val ketSumber = text("", 13f, gelap, kIntro)
+        ketSumber.gravity = Gravity.START
+        ketSumber.text = fpsInfo?.let { "Video dipilih: ${it.ringkas()}" } ?: "Belum ada video dipilih."
+        button("Pilih video", true, kIntro, 0f, Ikon.VIDEO) { pick("video/*", 7) }
+        button("Cek fps video apa pun", false, kIntro, 0f, Ikon.CEK) { pick("video/*", 8) }
+
+        val kOpsi = kartu()
+        val ketDukung = text("", 12f, redup, kOpsi)
+        ketDukung.gravity = Gravity.START
+        fun segarkan() {
+            val info = fpsInfo
+            if (info == null) { ketDukung.text = "Pilih video dulu untuk melihat kemampuan HP."; return }
+            val (rw, rh) = rasioSekarang()
+            val (w, h) = NaikFpsRumus.ukuranKeluaran(info.lebar, info.tinggi, rw, rh, fpsSisi[fpsResIdx])
+            val fps = fpsTarget[fpsTargetIdx]
+            var teks = "Hasil: ${w}x$h pada $fps fps (dari ${"%.1f".format(info.ukur.fpsRata)} fps). " + PenaikFps.dukungan(w, h, fps)
+            if (info.ukur.fpsRata >= fps - 1.0) teks += " Video ini sudah mendekati atau melebihi fps tujuan."
+            if (fpsRasioIdx == fpsRasioNama.size - 1) teks += " Rasio kustom ${rw}:$rh."
+            ketDukung.text = teks
+        }
+        text("FPS tujuan", 14f, gelap, kOpsi).gravity = Gravity.START
+        chips(listOf("60 fps", "90 fps", "120 fps"), fpsTargetIdx, kOpsi) { fpsTargetIdx = it; segarkan() }
+        text("Resolusi (sisi pendek)", 14f, gelap, kOpsi).gravity = Gravity.START
+        chips(listOf("Asli", "480p", "720p", "1080p", "1440p", "4K"), fpsResIdx, kOpsi) { fpsResIdx = it; segarkan() }
+        text("Rasio layar", 14f, gelap, kOpsi).gravity = Gravity.START
+        chips(fpsRasioNama, fpsRasioIdx, kOpsi) { i ->
+            if (i == fpsRasioNama.size - 1) dialogRasioKustom { naikFps() } else { fpsRasioIdx = i; segarkan() }
+        }
+        text("Bila rasio berbeda dari video", 14f, gelap, kOpsi).gravity = Gravity.START
+        chips(listOf("Isi (potong)", "Pas (bar hitam)"), if (fpsIsi) 0 else 1, kOpsi) { fpsIsi = it == 0; segarkan() }
+        segarkan()
+
+        val kAksi = kartu()
+        val status = text("", 13f, gelap, kAksi)
+        status.gravity = Gravity.START
+        val tombolMulai = button("Mulai naikkan FPS", true, kAksi, 0f, Ikon.KILAT) {}
+        val tombolBatal = button("Batalkan", false, kAksi, 0f, Ikon.KEMBALI) {}
+        tombolBatal.visibility = View.GONE
+        val kHasil = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        kAksi.addView(kHasil, lp(-1, -2))
+        tombolMulai.setOnClickListener { mulaiNaikFps(status, tombolMulai, tombolBatal, kHasil) }
+        tombolBatal.setOnClickListener { fpsBatal = true; status.text = "Membatalkan..." }
+    }
+
+    private fun dialogRasioKustom(selesai: () -> Unit) {
+        val baris = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; setPadding(d(8), d(8), d(8), d(8)) }
+        fun isian(petunjuk: String) = android.widget.EditText(this).apply {
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            hint = petunjuk
+            gravity = Gravity.CENTER
+            filters = arrayOf(android.text.InputFilter.LengthFilter(3))
+            setTextColor(gelap)
+        }
+        val a = isian("Lebar")
+        val b = isian("Tinggi")
+        baris.addView(a, lp(0, -2, 1f))
+        baris.addView(TextView(this).apply { text = " : "; textSize = 20f; setTextColor(gelap) }, lp(-2, -2))
+        baris.addView(b, lp(0, -2, 1f))
+        PixDialog.Builder(this).setTitle("Rasio kustom")
+            .setMessage("Masukkan perbandingan lebar : tinggi, misalnya 7 : 5.")
+            .setView(baris)
+            .setPositiveButton("Pakai") { _, _ ->
+                val x = a.text.toString().toIntOrNull()
+                val y = b.text.toString().toIntOrNull()
+                if (x != null && y != null && x in 1..100 && y in 1..100) {
+                    fpsRasioKustom = x to y
+                    fpsRasioIdx = fpsRasioNama.size - 1
+                } else {
+                    Toast.makeText(this, "Isi dua angka antara 1 dan 100.", Toast.LENGTH_LONG).show()
+                }
+                selesai()
+            }
+            .setNegativeButton("Batal") { _, _ -> selesai() }
+            .show()
+    }
+
+    private fun fpsPilih(u: Uri) {
+        fpsUri = u
+        fpsInfo = null
+        thread {
+            val info = FpsBaca.baca(this, u)
+            runOnUiThread {
+                fpsInfo = info
+                if (info == null) {
+                    fpsUri = null
+                    Toast.makeText(this, "Video ini tidak bisa dibaca.", Toast.LENGTH_LONG).show()
+                }
+                if (layar == 8) naikFps()
+            }
+        }
+    }
+
+    private fun cekFpsLain(u: Uri) {
+        thread {
+            val info = FpsBaca.baca(this, u)
+            runOnUiThread {
+                val pesan = if (info == null) "Video ini tidak bisa dibaca." else
+                    "Terbaca ${"%.2f".format(info.ukur.fpsRata)} fps (median ${"%.2f".format(info.ukur.fpsMedian)}), header ${"%.0f".format(info.fpsHeader)} fps.\n" +
+                        "${info.ukur.frame} frame dalam ${"%.2f".format(info.ukur.durasiDetik)} detik, ukuran ${info.lebar}x${info.tinggi}.\n" +
+                        "Selang antar frame ${info.ukur.deltaMin} sampai ${info.ukur.deltaMaks} mikrodetik."
+                PixDialog.Builder(this).setTitle("Fps yang terbaca").setMessage(pesan).setPositiveButton("Tutup", null).show()
+            }
+        }
+    }
+
+    private fun simpanFileVideo(f: File, nama: String): Uri {
+        val folder = android.os.Environment.DIRECTORY_MOVIES
+        if (Build.VERSION.SDK_INT >= 29) {
+            val v = android.content.ContentValues().apply {
+                put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, nama)
+                put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "video/mp4")
+                put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, "$folder/Pixora")
+                put(android.provider.MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            val uri = contentResolver.insert(android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI, v)
+                ?: throw java.io.IOException("Galeri menolak membuat berkas")
+            try {
+                (contentResolver.openOutputStream(uri) ?: throw java.io.IOException("Tidak bisa menulis ke galeri")).use { o -> f.inputStream().use { it.copyTo(o) } }
+                val selesai = android.content.ContentValues().apply { put(android.provider.MediaStore.MediaColumns.IS_PENDING, 0) }
+                contentResolver.update(uri, selesai, null, null)
+            } catch (e: Throwable) { contentResolver.delete(uri, null, null); throw e }
+            return uri
+        }
+        @Suppress("DEPRECATION")
+        val dir = File(android.os.Environment.getExternalStoragePublicDirectory(folder), "Pixora")
+        dir.mkdirs()
+        val tujuan = File(dir, nama)
+        f.copyTo(tujuan, overwrite = true)
+        android.media.MediaScannerConnection.scanFile(this, arrayOf(tujuan.absolutePath), arrayOf("video/mp4"), null)
+        return Uri.fromFile(tujuan)
+    }
+
+    private fun mulaiNaikFps(status: TextView, mulai: KButton, batal: KButton, kHasil: LinearLayout) {
+        val u = fpsUri
+        if (u == null || fpsInfo == null) { Toast.makeText(this, "Pilih video dulu.", Toast.LENGTH_SHORT).show(); return }
+        if (fpsBerjalan) return
+        if (sibuk) { Toast.makeText(this, "Tunggu proses lain selesai.", Toast.LENGTH_SHORT).show(); return }
+        if (Build.VERSION.SDK_INT < 29 && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), 22)
+            Toast.makeText(this, "Izinkan akses penyimpanan, lalu ketuk Mulai lagi.", Toast.LENGTH_LONG).show()
+            return
+        }
+        fpsBerjalan = true
+        fpsBatal = false
+        kHasil.removeAllViews()
+        mulai.isEnabled = false
+        batal.visibility = View.VISIBLE
+        status.text = "Menyiapkan..."
+        val (rw, rh) = rasioSekarang()
+        val opsi = PenaikFps.Opsi(fpsTarget[fpsTargetIdx], fpsSisi[fpsResIdx], rw, rh, fpsIsi)
+        thread {
+            val hasil = try {
+                PenaikFps(this).jalankan(u, opsi, { _, teks -> runOnUiThread { status.text = teks } }, { fpsBatal })
+            } catch (e: Throwable) {
+                PenaikFps.Hasil.Gagal("Galat tak terduga: ${ramah(e)}", e.stackTraceToString().take(3000))
+            }
+            when (hasil) {
+                is PenaikFps.Hasil.Gagal -> runOnUiThread {
+                    status.text = hasil.pesan + if (hasil.detail.isNotEmpty()) "\nKetuk untuk detail teknis." else ""
+                    if (hasil.detail.isNotEmpty()) {
+                        status.setOnClickListener { tampilkanDetailGalatEkspor(hasil.detail) }
+                        status.isClickable = true
+                    }
+                }
+                is PenaikFps.Hasil.Sukses -> {
+                    try {
+                        val nama = "Pixora_${opsi.fps}fps_" + java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(java.util.Date()) + ".mp4"
+                        val uriGaleri = simpanFileVideo(hasil.file, nama)
+                        val cek = FpsBaca.baca(this, uriGaleri)
+                        runOnUiThread { tampilHasilNaikFps(status, kHasil, opsi.fps, nama, hasil, uriGaleri, cek) }
+                    } catch (e: Throwable) {
+                        runOnUiThread { status.text = "Video jadi, tetapi gagal disimpan ke galeri: ${ramah(e)}" }
+                    } finally {
+                        hasil.file.delete()
+                    }
+                }
+            }
+            runOnUiThread {
+                fpsBerjalan = false
+                mulai.isEnabled = true
+                batal.visibility = View.GONE
+            }
+        }
+    }
+
+    private fun tampilHasilNaikFps(
+        status: TextView, kHasil: LinearLayout, sasaran: Int, nama: String,
+        hasil: PenaikFps.Hasil.Sukses, uriGaleri: Uri, cek: FpsBaca.Info?
+    ) {
+        kHasil.removeAllViews()
+        val terbaca = cek?.ukur?.fpsRata ?: 0.0
+        val sesuai = cek != null && abs(terbaca - sasaran) <= max(1.5, sasaran * 0.03)
+        status.text = if (cek == null) "Selesai dan tersimpan, tetapi fps hasil tidak bisa dibaca ulang."
+        else if (sesuai) "Selesai. Fps hasil terbaca ${"%.1f".format(terbaca)}, sesuai target $sasaran fps."
+        else "Selesai, tetapi fps hasil terbaca ${"%.1f".format(terbaca)}, tidak sesuai target $sasaran fps."
+        status.setOnClickListener(null)
+        text("Tersimpan di galeri: Movies/Pixora/$nama", 13f, gelap, kHasil).gravity = Gravity.START
+        text(hasil.ringkas, 12f, redup, kHasil).gravity = Gravity.START
+        if (cek != null) text("Pemeriksaan ulang: ${cek.ringkas()}", 12f, redup, kHasil).gravity = Gravity.START
+        for (w in hasil.peringatan) text(w, 12f, redup, kHasil).gravity = Gravity.START
+        button("Putar hasil", false, kHasil, 0f, Ikon.MAIN) {
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uriGaleri, "video/mp4").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+            } catch (e: Throwable) {
+                Toast.makeText(this, "Tidak ada pemutar video.", Toast.LENGTH_LONG).show()
+            }
+        }
+        button("Periksa ulang fps hasil", false, kHasil, 0f, Ikon.CEK) {
+            thread {
+                val ulang = FpsBaca.baca(this, uriGaleri)
+                runOnUiThread {
+                    val teks = if (ulang == null) "Berkas hasil tidak bisa dibaca." else
+                        "Terbaca ${"%.2f".format(ulang.ukur.fpsRata)} fps, ${ulang.ukur.frame} frame, ${ulang.lebar}x${ulang.tinggi}."
+                    Toast.makeText(this, teks, Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
     // ---------- Tentang, pembaruan, dan kontak admin ----------
     private fun tentang() {
         layar = 7
-        screen("Tentang Pixora", scroll = true, withInfo = false, back = true, nav = 3, aksiKembali = { home() })
+        screen("Tentang Pixora", scroll = true, withInfo = false, back = true, nav = 4, aksiKembali = { home() })
 
         val kTentang = kartu()
         text("Pixora", 18f, gelap, kTentang).apply { gravity = Gravity.START; typeface = Typeface.DEFAULT_BOLD }
@@ -2148,6 +2394,8 @@ class MainActivity : Activity(), wa.Events {
     override fun onActivityResult(q: Int, r: Int, d: Intent?) {
         val u = d?.data ?: return
         if (q == 1) mulaiMedia(u, contentResolver.getType(u)?.startsWith("video") == true)
+        else if (q == 7) fpsPilih(u)
+        else if (q == 8) cekFpsLain(u)
     }
 
     private fun mulaiMedia(u: Uri, video: Boolean) {
