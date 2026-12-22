@@ -1,0 +1,40 @@
+name: uji-hp
+on:
+  workflow_dispatch:
+  push:
+    branches: ['uji-**']
+jobs:
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: actions/setup-go@v5
+        with: { go-version: stable, cache: false }
+      - name: Library WhatsApp
+        run: |
+          cd go
+          go get modernc.org/sqlite@latest
+          go mod tidy
+          go get golang.org/x/mobile/bind@latest
+          go install golang.org/x/mobile/cmd/gomobile@latest golang.org/x/mobile/cmd/gobind@latest
+          export PATH=$PATH:$(go env GOPATH)/bin ANDROID_NDK_HOME=$ANDROID_NDK_LATEST_HOME
+          gomobile init
+          mkdir -p ../app/libs
+          gomobile bind -target=android/arm64,android/arm -androidapi 24 -o ../app/libs/wa.aar .
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.11.1" }
+      - name: Aktifkan KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Uji di emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          target: google_apis
+          arch: x86_64
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          script: gradle :app:connectedDebugAndroidTest > uji.log 2>&1 || (grep -E "Test|Error|error:|e:|wrong|FAIL" uji.log | grep -v "^\s*at " | head -9 | cut -c1-900 | while read -r b; do echo "::error::$b"; done; exit 1)

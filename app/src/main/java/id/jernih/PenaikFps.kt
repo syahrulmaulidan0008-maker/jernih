@@ -356,6 +356,8 @@ class PenaikFps(private val ctx: Context) {
         val programs = ArrayList<Int>()
         var oesTex = 0
         var berkasKeluar: File? = null
+        var berkasAudio: File? = null
+        var berkasAudio: File? = null
         var selesai = false
         try {
             ext.setDataSource(ctx, uri, null)
@@ -408,13 +410,28 @@ class PenaikFps(private val ctx: Context) {
             var trackA = -1
             var formatAudio: MediaFormat? = null
             if (ai >= 0) {
-                val fa = ext.getTrackFormat(ai)
-                if ((fa.getString(MediaFormat.KEY_MIME) ?: "") == "audio/mp4a-latm") {
+                // Audio selalu dirapikan ke AAC dulu; bila gagal dan sumbernya sudah AAC, salin apa adanya.
+                val aac = File(dir, "audio_${System.currentTimeMillis()}.m4a")
+                berkasAudio = aac
+                var siap = false
+                try {
+                    AudioAac.buat(ctx, uri, aac, BATAS_US, batal)
+                    siap = aac.length() > 0
+                } catch (t: Throwable) {
+                    log.add("Konversi audio gagal: ${t.message ?: t.javaClass.simpleName}")
+                }
+                if (batal()) return Hasil.Gagal("Dibatalkan.", "")
+                val ea = MediaExtractor()
+                extAudio = ea
+                if (siap) ea.setDataSource(aac.absolutePath) else ea.setDataSource(ctx, uri, null)
+                val jalur = if (siap) 0 else ai
+                val fa = ea.getTrackFormat(jalur)
+                if (fa.getString(MediaFormat.KEY_MIME) == "audio/mp4a-latm") {
+                    ea.selectTrack(jalur)
                     formatAudio = fa
                     trackA = mux.addTrack(fa)
-                    extAudio = MediaExtractor().also { it.setDataSource(ctx, uri, null); it.selectTrack(ai) }
                 } else {
-                    peringatan.add("Audio tidak disalin (format ${fa.getString(MediaFormat.KEY_MIME)} belum didukung Beta).")
+                    peringatan.add("Suara tidak bisa diproses di HP ini (format ${fa.getString(MediaFormat.KEY_MIME)}).")
                 }
             }
 
@@ -730,6 +747,7 @@ class PenaikFps(private val ctx: Context) {
             try { egl?.tutup() } catch (e: Throwable) { }
             try { enc?.surface?.release() } catch (e: Throwable) { }
             try { extAudio?.release() } catch (e: Throwable) { }
+            try { berkasAudio?.delete() } catch (e: Throwable) { }
             try { ext.release() } catch (e: Throwable) { }
             if (!selesai) try { berkasKeluar?.delete() } catch (e: Throwable) { }
         }
