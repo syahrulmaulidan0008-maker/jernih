@@ -507,8 +507,10 @@ class PenaikFps(private val ctx: Context) {
                 if (audioSelesai || !muxMulai || trackA < 0) return
                 while (true) {
                     val t = ea.sampleTime
-                    if (t < 0 || t > BATAS_US) { audioSelesai = true; return }
-                    val ta = max(0L, t - max(0L, pts0))
+                    // Stempel waktu awal audio boleh negatif; habis ditandai oleh indeks jalur.
+                    if (ea.sampleTrackIndex < 0 || t > BATAS_US) { audioSelesai = true; return }
+                    val ta = t - max(0L, pts0)
+                    if (ta < 0) { ea.advance(); continue }
                     if (ta > batasUs) return
                     val n = ea.readSampleData(bufA, 0)
                     if (n < 0) { audioSelesai = true; return }
@@ -618,6 +620,11 @@ class PenaikFps(private val ctx: Context) {
                 bufKecil.position(0)
                 bufKecil.get(mentah)
                 for (i in 0 until lw * lh) lumaCur[i] = mentah[i * 4]
+                // Frame kembar (umum di anime) dilewati, supaya gerak disisipkan di antara dua gambar yang berbeda.
+                if (adaPrev && r - rPrev < FrameKembar.BATAS_TAHAN_US && FrameKembar.sama(lumaPrev, lumaCur)) {
+                    frameDecode++
+                    return
+                }
                 // 3. pasangan (sebelumnya, sekarang)
                 if (adaPrev) {
                     val medan = Gerakan.perkirakan(lumaPrev, lumaCur, lw, lh)
