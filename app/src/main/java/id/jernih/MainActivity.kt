@@ -2553,6 +2553,7 @@ class MainActivity : Activity(), wa.Events {
         val t = try {
             Transformer.Builder(this).setVideoMimeType(MimeTypes.VIDEO_H264).setAudioMimeType(MimeTypes.AUDIO_AAC)
             .setEncoderFactory(enc)
+            .apply { if (strategi.jalur == StrategiEncoder.Jalur.SOFTWARE_SAJA) setAssetLoaderFactory(DekoderSoftware.pabrik(this@MainActivity)) }
             .addListener(object : Transformer.Listener {
                 override fun onCompleted(c: Composition, r: ExportResult) {
                     jalan = false; trafo = null
