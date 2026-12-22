@@ -150,3 +150,9 @@ pasang = (root / "app/src/main/java/id/jernih/PemasangApk.kt").read_text(encodin
 assert "createSession" in pasang and "EXTRA_STATUS_MESSAGE" in pasang
 assert "private fun periksaApkDipilih" in main and "private fun pasangApkDiagnostik" in main and "q == 9" in main
 print("PASS: proses latar, loading, simulasi rasio, galeri Pixora, pemasang APK")
+
+# Tangga resolusi otomatis dan pengujian encoder sungguhan.
+assert "NaikFpsRumus.tanggaSisi(opsi.sisiPendek, min(ws, hs))" in naik and "private fun uji(k: Kandidat" in naik
+assert "fun ringkasKemampuan(ws: Int, hs: Int, opsi: Opsi)" in naik and "synchronized(kunciEncoder)" in naik
+assert "ringkasKemampuan(info.lebar, info.tinggi, opsiUji)" in main
+print("PASS: tangga resolusi otomatis dan uji encoder")

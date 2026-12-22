@@ -717,6 +717,7 @@ class MainActivity : Activity(), wa.Events {
     private var fpsRenderGaleri: (() -> Unit)? = null
     private var fpsHasilTampil: FpsKerja.Hasil? = null
     private var fpsAdp: GaleriAdapter? = null
+    private val fpsKemampuan = HashMap<String, String>()
 
     /** Dipanggil [FpsKerja] dari thread mana pun; hanya layar yang sedang tampil yang digambar ulang. */
     private val fpsPendengar: () -> Unit = {
@@ -770,9 +771,19 @@ class MainActivity : Activity(), wa.Events {
             sim.set(fpsThumb, ws, hs, w, h, fpsIsi, "$w x $h, $nama, ${if (fpsIsi) "isi" else "pas"}")
             if (info == null) { ketDukung.text = "Pilih video dulu untuk melihat kemampuan HP."; return }
             val fps = fpsTarget[fpsTargetIdx]
-            var teks = "Hasil: ${w}x$h pada $fps fps (dari ${"%.1f".format(info.ukur.fpsRata)} fps). " + PenaikFps.dukungan(w, h, fps)
-            if (info.ukur.fpsRata >= fps - 1.0) teks += " Video ini sudah mendekati atau melebihi fps tujuan."
-            ketDukung.text = teks
+            var dasar = "Hasil: ${w}x$h pada $fps fps (dari ${"%.1f".format(info.ukur.fpsRata)} fps). "
+            if (info.ukur.fpsRata >= fps - 1.0) dasar += "Video ini sudah mendekati atau melebihi fps tujuan. "
+            val kunciUji = "${info.lebar}x${info.tinggi}|$rw:$rh|${fpsSisi[fpsResIdx]}|$fps"
+            val tersimpan = fpsKemampuan[kunciUji]
+            if (tersimpan != null) { ketDukung.text = dasar + tersimpan; return }
+            if (FpsKerja.aktif) { ketDukung.text = dasar + "Pemeriksaan kemampuan HP ditunda selama ada video yang diolah."; return }
+            ketDukung.text = dasar + "Menguji kemampuan HP..."
+            val opsiUji = PenaikFps.Opsi(fps, fpsSisi[fpsResIdx], rw, rh, fpsIsi)
+            thread {
+                val ringkas = try { PenaikFps(this).ringkasKemampuan(info.lebar, info.tinggi, opsiUji) } catch (e: Throwable) { "Pengujian kemampuan gagal: ${e.message}" }
+                fpsKemampuan[kunciUji] = ringkas
+                runOnUiThread { if (layar == 8) ketDukung.text = dasar + ringkas }
+            }
         }
         text("FPS tujuan", 14f, gelap, kOpsi).gravity = Gravity.START
         chips(listOf("60 fps", "90 fps", "120 fps"), fpsTargetIdx, kOpsi) { fpsTargetIdx = it; segarkan() }
@@ -782,6 +793,7 @@ class MainActivity : Activity(), wa.Events {
         chips(fpsRasioNama, fpsRasioIdx, kOpsi) { i ->
             if (i == fpsRasioNama.size - 1) dialogRasioKustom { naikFps() } else { fpsRasioIdx = i; segarkan() }
         }
+        text("Bila HP tidak sanggup ukuran yang dipilih, Pixora otomatis menurunkan resolusi dan menjaga fps tujuan.", 12f, redup, kOpsi).gravity = Gravity.START
         text("Bila rasio berbeda dari video", 14f, gelap, kOpsi).gravity = Gravity.START
         chips(listOf("Isi (potong)", "Pas (bar hitam)"), if (fpsIsi) 0 else 1, kOpsi) { fpsIsi = it == 0; segarkan() }
         segarkan()

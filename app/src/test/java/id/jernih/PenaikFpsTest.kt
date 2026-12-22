@@ -181,4 +181,18 @@ class PenaikFpsTest {
             assertArrayEquals(floatArrayOf(0f, 1f, 0f, 1f, 0f, 1f, 0f, 1f), j, 1e-4f)
         }
     }
+
+    @Test
+    fun tanggaResolusiTurunBertahapTanpaMenyentuhFps() {
+        assertEquals(listOf(1080, 900, 720, 540, 480), NaikFpsRumus.tanggaSisi(1080, 1080))
+        assertEquals(listOf(0, 900, 720, 540, 480), NaikFpsRumus.tanggaSisi(0, 1080))
+        assertEquals(listOf(2160, 1440, 1080, 900, 720), NaikFpsRumus.tanggaSisi(2160, 2160))
+        assertEquals(listOf(480, 360), NaikFpsRumus.tanggaSisi(480, 480))
+        assertEquals(listOf(360), NaikFpsRumus.tanggaSisi(360, 360))
+    }
+
+    @Test
+    fun tanggaResolusiMulaiDariUkuranSumberBilaAsli() {
+        assertEquals(listOf(0, 540, 480, 360), NaikFpsRumus.tanggaSisi(0, 720))
+    }
 }

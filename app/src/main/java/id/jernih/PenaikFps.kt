@@ -79,6 +79,20 @@ object NaikFpsRumus {
         return floatArrayOf(u0, u1, v0, v1, p[0] + u0 * p[2], p[0] + u1 * p[2], p[1] + v0 * p[3], p[1] + v1 * p[3])
     }
 
+    /**
+     * Urutan sisi pendek yang dicoba bila HP tidak sanggup ukuran yang diminta: pertama yang diminta
+     * (0 = ukuran asli), lalu turun bertahap. Fps tidak diturunkan karena itulah tujuan fitur ini.
+     */
+    fun tanggaSisi(sisiMinta: Int, sisiSumberPendek: Int): List<Int> {
+        val awal = if (sisiMinta > 0) sisiMinta else sisiSumberPendek
+        val out = ArrayList<Int>()
+        out.add(sisiMinta)
+        for (s in intArrayOf(2160, 1440, 1080, 900, 720, 540, 480, 360)) {
+            if (s < awal && out.size < 5) out.add(s)
+        }
+        return out
+    }
+
     /** Waktu keluaran ke-k (mikrodetik, relatif) untuk fps tujuan. */
     fun periodeUs(k: Long, fps: Int): Long = (k * 1_000_000L + fps / 2) / fps
 
@@ -193,6 +207,7 @@ class PenaikFps(private val ctx: Context) {
     companion object {
         private const val MIME_VIDEO = "video/avc"
         private const val BATAS_US = 60_000_000L
+        private val kunciEncoder = Any()
 
         private fun keras(i: MediaCodecInfo): Boolean =
             if (Build.VERSION.SDK_INT >= 29) i.isHardwareAccelerated
@@ -230,21 +245,95 @@ class PenaikFps(private val ctx: Context) {
 
     private class Pengenkode(val codec: MediaCodec, val surface: Surface, val w: Int, val h: Int, val nama: String, val keras: Boolean)
 
+    /** Ukuran tegak (lebar, tinggi) video tanpa memindai seluruh berkas. */
+    private fun ukuranTegak(uri: Uri): Pair<Int, Int>? {
+        val ext = MediaExtractor()
+        return try {
+            ext.setDataSource(ctx, uri, null)
+            for (i in 0 until ext.trackCount) {
+                val f = ext.getTrackFormat(i)
+                if ((f.getString(MediaFormat.KEY_MIME) ?: "").startsWith("video/")) {
+                    val rot = if (f.containsKey(MediaFormat.KEY_ROTATION)) f.getInteger(MediaFormat.KEY_ROTATION) else 0
+                    val w = f.getInteger(MediaFormat.KEY_WIDTH)
+                    val h = f.getInteger(MediaFormat.KEY_HEIGHT)
+                    return if (rot == 90 || rot == 270) h to w else w to h
+                }
+            }
+            null
+        } catch (e: Throwable) { null } finally { try { ext.release() } catch (e: Throwable) { } }
+    }
+
+    /**
+     * Benar-benar membuka encoder untuk ukuran dan fps ini lalu menutupnya lagi. Klaim di atas kertas
+     * (areSizeAndRateSupported) tidak cukup: ada HP yang mengaku sanggup tetapi gagal membuka (NO_MEMORY).
+     * Mengembalikan null bila sanggup, atau alasan gagalnya.
+     */
+    private fun uji(k: Kandidat, w: Int, h: Int, fps: Int): String? = synchronized(kunciEncoder) {
+        try {
+            val e = bukaPengenkode(k, w, h, fps, NaikFpsRumus.bitrate(w, h, fps, 0L), ArrayList())
+            try { e.codec.stop() } catch (t: Throwable) { }
+            try { e.codec.release() } catch (t: Throwable) { }
+            try { e.surface.release() } catch (t: Throwable) { }
+            null
+        } catch (t: Throwable) {
+            t.message ?: t.javaClass.simpleName
+        }
+    }
+
+    /** Ringkasan kemampuan HP yang sudah dibuktikan dengan membuka encoder (bukan klaim di atas kertas). */
+    fun ringkasKemampuan(ws: Int, hs: Int, opsi: Opsi): String {
+        val kandidat = daftarEncoder()
+        if (kandidat.isEmpty()) return "HP ini tidak punya encoder H.264."
+        val tangga = NaikFpsRumus.tanggaSisi(opsi.sisiPendek, min(ws, hs))
+        for ((urut, sisi) in tangga.withIndex()) {
+            val (w, h) = NaikFpsRumus.ukuranKeluaran(ws, hs, opsi.rasioW, opsi.rasioH, sisi)
+            var keras = false
+            var lunak = false
+            for (k in kandidat) {
+                if (uji(k, w, h, opsi.fps) == null) { if (k.perangkatKeras) keras = true else lunak = true }
+            }
+            if (keras || lunak) {
+                val cara = if (keras) "encoder hardware" else "hanya encoder software (lebih lambat, bitrate terbatas)"
+                return if (urut == 0) "Terbukti sanggup: $cara."
+                else "HP tidak sanggup ${NaikFpsRumus.ukuranKeluaran(ws, hs, opsi.rasioW, opsi.rasioH, tangga[0]).let { "${it.first}x${it.second}" }} pada ${opsi.fps} fps. " +
+                    "Pixora otomatis memakai ${w}x$h (fps tetap ${opsi.fps}) lewat $cara."
+            }
+        }
+        return "HP ini tidak sanggup membuat video ${opsi.fps} fps pada ukuran apa pun yang dicoba. Coba fps lebih rendah."
+    }
+
     fun jalankan(uri: Uri, opsi: Opsi, kemajuan: (Float, String) -> Unit, batal: () -> Boolean): Hasil {
         val log = ArrayList<String>()
         val kandidat = daftarEncoder()
         if (kandidat.isEmpty()) return Hasil.Gagal("HP ini tidak punya encoder H.264.", "Tidak ada encoder video/avc.")
-        for (k in kandidat) {
-            try {
-                return percobaan(uri, opsi, k, log, kemajuan, batal)
-            } catch (e: Dibatalkan) {
-                return Hasil.Gagal("Dibatalkan.", log.joinToString("\n"))
-            } catch (e: Throwable) {
-                log.add("${k.info.name} gagal: ${e.message ?: e.javaClass.simpleName}")
+        val (ws, hs) = ukuranTegak(uri) ?: return Hasil.Gagal("Video ini tidak bisa dibaca.", "Ukuran video tidak terbaca.")
+        val diminta = NaikFpsRumus.ukuranKeluaran(ws, hs, opsi.rasioW, opsi.rasioH, opsi.sisiPendek)
+        for (sisi in NaikFpsRumus.tanggaSisi(opsi.sisiPendek, min(ws, hs))) {
+            val rung = if (sisi == opsi.sisiPendek) opsi else Opsi(opsi.fps, sisi, opsi.rasioW, opsi.rasioH, opsi.isi)
+            val (w, h) = NaikFpsRumus.ukuranKeluaran(ws, hs, opsi.rasioW, opsi.rasioH, sisi)
+            for (k in kandidat) {
+                if (batal()) return Hasil.Gagal("Dibatalkan.", log.joinToString("\n"))
+                val alasan = uji(k, w, h, opsi.fps)
+                if (alasan != null) {
+                    log.add("${k.info.name} ${w}x$h pada ${opsi.fps} fps tidak bisa dibuka: $alasan")
+                    continue
+                }
+                try {
+                    val r = synchronized(kunciEncoder) { percobaan(uri, rung, k, log, kemajuan, batal) }
+                    if (r is Hasil.Sukses && (w != diminta.first || h != diminta.second)) {
+                        return Hasil.Sukses(r.file, r.ringkas,
+                            r.peringatan + "HP ini tidak sanggup ${diminta.first}x${diminta.second} pada ${opsi.fps} fps, jadi hasil memakai ${w}x$h dengan fps tetap ${opsi.fps}.")
+                    }
+                    return r
+                } catch (e: Dibatalkan) {
+                    return Hasil.Gagal("Dibatalkan.", log.joinToString("\n"))
+                } catch (e: Throwable) {
+                    log.add("${k.info.name} ${w}x$h gagal saat memproses: ${e.message ?: e.javaClass.simpleName}")
+                }
             }
         }
         return Hasil.Gagal(
-            "Semua encoder HP gagal memproses video ini. Coba resolusi atau fps yang lebih rendah.",
+            "Semua encoder HP gagal membuat video ${opsi.fps} fps, termasuk setelah resolusi diturunkan otomatis. Coba fps yang lebih rendah.",
             log.joinToString("\n\n")
         )
     }
