@@ -62,6 +62,7 @@ object AudioAac {
             var masukSelesai = false
             var dekSelesai = false
             var enkSelesai = false
+            var enkMasukSelesai = false
             var trek = -1
             val info = MediaCodec.BufferInfo()
             var terakhirMaju = System.currentTimeMillis()
@@ -150,7 +151,7 @@ object AudioAac {
                 if (e == null) {
                     if (dekSelesai) throw IllegalStateException("Audio tidak berisi suara yang bisa dibaca")
                 } else {
-                    if (antre.isNotEmpty() || dekSelesai) {
+                    if (!enkMasukSelesai && (antre.isNotEmpty() || dekSelesai)) {
                         val i = e.dequeueInputBuffer(0)
                         if (i >= 0) {
                             val buf = e.getInputBuffer(i)!!
@@ -167,6 +168,7 @@ object AudioAac {
                             diberi += isi / (kanal * 2)
                             val akhir = dekSelesai && antre.isEmpty() && isi == 0
                             e.queueInputBuffer(i, 0, isi, pts, if (akhir) MediaCodec.BUFFER_FLAG_END_OF_STREAM else 0)
+                            if (akhir) enkMasukSelesai = true
                             maju = true
                         }
                     }

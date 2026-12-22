@@ -419,7 +419,7 @@ class PenaikFps(private val ctx: Context) {
                     AudioAac.buat(ctx, uri, aac, BATAS_US, batal)
                     siap = aac.length() > 0
                 } catch (t: Throwable) {
-                    sebab = "${t.javaClass.simpleName}: ${t.message}"
+                    sebab = "${t.javaClass.simpleName}: ${t.message} @ " + t.stackTrace.take(4).joinToString { "${it.methodName}:${it.lineNumber}" }
                     log.add("Konversi audio gagal: $sebab")
                 }
                 if (batal()) return Hasil.Gagal("Dibatalkan.", "")
