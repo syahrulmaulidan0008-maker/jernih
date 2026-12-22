@@ -30,7 +30,12 @@ class FpsSuaraTest {
         val hasil = PenaikFps(ctx).jalankan(Uri.fromFile(sumber), PenaikFps.Opsi(60, 0, 0, 0, true), { _, _ -> }, { false })
         if (hasil is PenaikFps.Hasil.Gagal) throw AssertionError("$nama: ${hasil.pesan} ${hasil.detail.take(600)}")
         hasil as PenaikFps.Hasil.Sukses
-        val keras = bacaKeras(hasil.file)
+        val x = MediaExtractor().apply { setDataSource(sumber.absolutePath) }
+        val jalur = (0 until x.trackCount).joinToString { x.getTrackFormat(it).getString(MediaFormat.KEY_MIME)!! }
+        x.release()
+        val keras = try { bacaKeras(hasil.file) } catch (e: AssertionError) {
+            throw AssertionError("$nama: ${e.message}. Sumber: $jalur. Peringatan: ${hasil.peringatan}")
+        }
         val rincian = keras.joinToString { "%.0f".format(it) }
         assertTrue("$nama: suara terlalu pendek, ${keras.size} jendela: $rincian", keras.size >= 23)
         for (i in 1 until 22) assertTrue("$nama: hening di detik ${i / 4.0}: $rincian", keras[i] > 500.0)

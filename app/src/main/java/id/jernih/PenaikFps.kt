@@ -408,16 +408,19 @@ class PenaikFps(private val ctx: Context) {
 
             var trackA = -1
             var formatAudio: MediaFormat? = null
+            if (ai < 0) peringatan.add("Video sumber tidak punya jalur suara yang bisa dibaca HP ini.")
             if (ai >= 0) {
                 // Audio selalu dirapikan ke AAC dulu; bila gagal dan sumbernya sudah AAC, salin apa adanya.
                 val aac = File(dir, "audio_${System.currentTimeMillis()}.m4a")
                 berkasAudio = aac
                 var siap = false
+                var sebab = ""
                 try {
                     AudioAac.buat(ctx, uri, aac, BATAS_US, batal)
                     siap = aac.length() > 0
                 } catch (t: Throwable) {
-                    log.add("Konversi audio gagal: ${t.message ?: t.javaClass.simpleName}")
+                    sebab = "${t.javaClass.simpleName}: ${t.message}"
+                    log.add("Konversi audio gagal: $sebab")
                 }
                 if (batal()) return Hasil.Gagal("Dibatalkan.", "")
                 val ea = MediaExtractor()
@@ -430,7 +433,7 @@ class PenaikFps(private val ctx: Context) {
                     formatAudio = fa
                     trackA = mux.addTrack(fa)
                 } else {
-                    peringatan.add("Suara tidak bisa diproses di HP ini (format ${fa.getString(MediaFormat.KEY_MIME)}).")
+                    peringatan.add("Suara tidak bisa diproses di HP ini (format ${fa.getString(MediaFormat.KEY_MIME)}). $sebab")
                 }
             }
 
