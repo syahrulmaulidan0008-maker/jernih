@@ -44,7 +44,7 @@ class EksporSoftwareTest {
         alat.runOnMainSync {
             Transformer.Builder(ctx)
                 .setVideoMimeType(MimeTypes.VIDEO_H265.takeIf { false } ?: MimeTypes.VIDEO_H264)
-                .setEncoderFactory(DefaultEncoderFactory.Builder(ctx).setVideoEncoderSelector(encoderSoftware).setEnableFallback(true).build())
+                .setEncoderFactory(PembatasEncoder(DefaultEncoderFactory.Builder(ctx).setVideoEncoderSelector(encoderSoftware).setEnableFallback(true).build(), 30f))
                 .setAssetLoaderFactory(DekoderSoftware.pabrik(ctx, pendengar))
                 .addListener(object : Transformer.Listener {
                     override fun onCompleted(composition: Composition, exportResult: ExportResult) { selesai.countDown() }
@@ -56,11 +56,16 @@ class EksporSoftwareTest {
                 // Audio dibuang supaya daftar codec hanya berisi decoder video.
                 .start(androidx.media3.transformer.EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(sumber)))
                     .setRemoveAudio(true)
-                    .setEffects(androidx.media3.transformer.Effects(listOf(), listOf(androidx.media3.effect.Presentation.createForHeight(720))))
+                    .setEffects(androidx.media3.transformer.Effects(listOf(), listOf(androidx.media3.effect.FrameDropEffect.createDefaultFrameDropEffect(30f), androidx.media3.effect.Presentation.createForHeight(720))))
                     .build(), keluar.absolutePath)
         }
         assertTrue("Ekspor tidak selesai", selesai.await(180, TimeUnit.SECONDS))
         assertTrue("Gagal: $galat ${galat?.cause}", galat == null && keluar.length() > 0)
+        val x = android.media.MediaExtractor().apply { setDataSource(keluar.absolutePath); selectTrack(0) }
+        var frame = 0
+        while (x.sampleTrackIndex >= 0) { frame++; x.advance() }
+        x.release()
+        assertTrue("Sumber 2 detik 60 fps harus jadi sekitar 60 frame, ternyata $frame", frame in 55..65)
         assertTrue("Decoder dipakai: $dipakai", dipakai.isNotEmpty() && dipakai.all { it.startsWith("c2.android") || it.startsWith("OMX.google") })
     }
 }

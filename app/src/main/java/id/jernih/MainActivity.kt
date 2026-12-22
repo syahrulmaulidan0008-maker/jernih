@@ -2366,10 +2366,16 @@ class MainActivity : Activity(), wa.Events {
         // menjadi 120 fps palsu dengan menggandakan frame.
         // Video 120 fps dikecilkan rapi ke 60 (atau 30) fps sebelum efek berat, supaya GPU tidak
         // memproses frame yang akan dibuang dan bit per frame cukup untuk tampil HD.
-        val batasFps = rc.fps
+        // Encoder hardware: bila chip tidak sanggup, atau sudah pernah gagal, turunkan ke 30 fps.
+        val pendek = max(1, min(vW, vH))
+        val panjang = max(vW, vH).toLong() * rc.resolusi / pendek
+        val dibatasi = strategi.jalur == StrategiEncoder.Jalur.DEFAULT && rc.fps > 31f &&
+            (tahapCadangan > 0 || !PembatasEncoder.hardwareSanggup(panjang.toInt(), rc.resolusi, rc.fps))
+        val batasFps = if (dibatasi) 30f else rc.fps
+        if (dibatasi) note("HP ini tidak sanggup ${rc.resolusi}p di ${rc.fps.roundToInt()} fps, jadi dibuat 30 fps.")
         val fx = ArrayList<Effect>()
         if (!tanpaShader) {
-            if (modeFpsEfektif != Perencana.FPS_ASLI && (fpsAsli <= 0f || fpsAsli > batasFps + 1f)) {
+            if ((dibatasi || modeFpsEfektif != Perencana.FPS_ASLI) && (fpsAsli <= 0f || fpsAsli > batasFps + 1f)) {
                 // Kelipatan bulat (120 ke 60, 60 ke 30): ambil tiap frame ke-n supaya ritme gerak rata
                 // dan tidak patah-patah. Rasio tidak bulat (mis. 90 ke 60) memakai penurun frame bawaan.
                 val rasio = if (fpsAsli > 0f) fpsAsli / batasFps else 0f
@@ -2384,7 +2390,7 @@ class MainActivity : Activity(), wa.Events {
         } else {
             // Jalur kompatibilitas hanya menggunakan efek bawaan Media3, bukan shader kustom Pixora.
             // Presentation mempertahankan rasio aspek dan membulatkan sisi yang dihitung ke genap.
-            if (modeFpsEfektif != Perencana.FPS_ASLI && (fpsAsli <= 0f || fpsAsli > batasFps + 1f)) {
+            if ((dibatasi || modeFpsEfektif != Perencana.FPS_ASLI) && (fpsAsli <= 0f || fpsAsli > batasFps + 1f)) {
                 fx.add(FrameDropEffect.createDefaultFrameDropEffect(batasFps))
             }
             if (vW > 0 && vH > 0 && min(vW, vH) > rc.resolusi) {
@@ -2438,7 +2444,7 @@ class MainActivity : Activity(), wa.Events {
             if (layar == 4) { if (out == null) siapkanPemutar(pasang = false); pilihPreview(true); tampilTab(); if (!terlihat) player?.pause() }
         }
         fun cobaProfilBerikutnya(detail: String) {
-            val tahapBerikut = StrategiEncoder.tahapBerikut(tahapCadangan, maksimal, detail)
+            val tahapBerikut = tahapCadangan + 1
             // Simpan ringkasan tahap sebelumnya agar dialog akhir menjelaskan seluruh percobaan,
             // bukan hanya kegagalan encoder yang terakhir.
             val riwayatBaru = (riwayatEncoder + "Tahap $tahapCadangan gagal: ${detail.take(1400)}").takeLast(5)
@@ -2552,7 +2558,7 @@ class MainActivity : Activity(), wa.Events {
 
         val t = try {
             Transformer.Builder(this).setVideoMimeType(MimeTypes.VIDEO_H264).setAudioMimeType(MimeTypes.AUDIO_AAC)
-            .setEncoderFactory(enc)
+            .setEncoderFactory(PembatasEncoder(enc, batasFps))
             .apply { if (strategi.jalur == StrategiEncoder.Jalur.SOFTWARE_SAJA) setAssetLoaderFactory(DekoderSoftware.pabrik(this@MainActivity)) }
             .addListener(object : Transformer.Listener {
                 override fun onCompleted(c: Composition, r: ExportResult) {
