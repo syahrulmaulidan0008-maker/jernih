@@ -26,6 +26,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.animation.AccelerateDecelerateInterpolator
 import android.view.animation.DecelerateInterpolator
+import android.widget.FrameLayout
 import android.widget.SeekBar
 import kotlin.math.abs
 import kotlin.math.cos
@@ -340,56 +341,79 @@ class KButton(ctx: Context, var gaya: Gaya = Gaya.UTAMA, var ikon: Ikon? = null)
 
 // ---------------------------------------------------------------- chip dan tab
 
-/** Deretan pilihan berbentuk pil. Penanda pilihan meluncur ke pilihan baru. */
-class KChips(ctx: Context, private val label: List<String>, pilih: Int, private val onPick: (Int) -> Unit) : View(ctx) {
+/**
+ * Deretan pilihan berbentuk pil. Penanda pilihan meluncur ke pilihan baru.
+ * Dengan [bungkus] = true, pilihan turun ke baris berikutnya bila tidak muat (tidak ada chip yang terpotong di tepi layar).
+ */
+class KChips(ctx: Context, private val label: List<String>, pilih: Int, private val onPick: (Int) -> Unit, private val bungkus: Boolean = false) : View(ctx) {
     var terpilih = pilih
         private set
     private val huruf = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.DEFAULT_BOLD; textSize = ctx.dp(13.5f) }
     private val cat = Paint(Paint.ANTI_ALIAS_FLAG)
     private val kiri = FloatArray(label.size)
+    private val baris = FloatArray(label.size)
     private val lebar = FloatArray(label.size)
     private val rect = RectF()
     private var px = 0f
+    private var py = 0f
     private var pw = 0f
     private var sudahAda = false
     private var tekanIdx = -1
     private val anim = ValueAnimator.ofFloat(0f, 1f).apply { duration = 260; interpolator = DecelerateInterpolator() }
     private val celah = ctx.dp(8f)
     private val padX = ctx.dp(18f)
+    private val tinggiChip = ctx.dp(42f)
+    private var tinggiTotal = tinggiChip
 
-    init {
-        var x = ctx.dp(2f)
-        for (i in label.indices) { lebar[i] = huruf.measureText(label[i]) + 2 * padX; kiri[i] = x; x += lebar[i] + celah }
+    private fun susun(lebarMaks: Float) {
+        var x = context.dp(2f); var y = 0f
+        for (i in label.indices) {
+            lebar[i] = huruf.measureText(label[i]) + 2 * padX
+            if (bungkus && x > context.dp(2f) && x + lebar[i] > lebarMaks - context.dp(2f)) { x = context.dp(2f); y += tinggiChip }
+            kiri[i] = x; baris[i] = y; x += lebar[i] + celah
+        }
+        tinggiTotal = y + tinggiChip
+        if (terpilih >= 0 && !anim.isRunning) { px = kiri[terpilih]; py = baris[terpilih]; pw = lebar[terpilih] }
     }
 
+    init { susun(Float.MAX_VALUE) }
+
     override fun onMeasure(wm: Int, hm: Int) {
-        val total = (kiri.last() + lebar.last() + context.dp(2f)).toInt()
-        setMeasuredDimension(total, context.dp(42f).toInt())
+        if (bungkus) {
+            val w = MeasureSpec.getSize(wm).toFloat()
+            susun(w)
+            setMeasuredDimension(w.toInt(), tinggiTotal.toInt())
+        } else {
+            val total = (kiri.last() + lebar.last() + context.dp(2f)).toInt()
+            setMeasuredDimension(total, tinggiChip.toInt())
+        }
     }
 
     fun pilih(i: Int, animasi: Boolean = true) {
         terpilih = i
         if (i < 0) { invalidate(); return }
-        val x0 = px; val w0 = pw
-        if (!animasi || !sudahAda) { px = kiri[i]; pw = lebar[i]; sudahAda = true; invalidate(); return }
+        val x0 = px; val y0 = py; val w0 = pw
+        if (!animasi || !sudahAda) { px = kiri[i]; py = baris[i]; pw = lebar[i]; sudahAda = true; invalidate(); return }
         anim.cancel(); anim.removeAllUpdateListeners()
-        anim.addUpdateListener { val f = it.animatedValue as Float; px = x0 + (kiri[i] - x0) * f; pw = w0 + (lebar[i] - w0) * f; invalidate() }
+        anim.addUpdateListener {
+            val f = it.animatedValue as Float
+            px = x0 + (kiri[i] - x0) * f; py = y0 + (baris[i] - y0) * f; pw = w0 + (lebar[i] - w0) * f; invalidate()
+        }
         anim.start()
     }
 
     override fun onAttachedToWindow() { super.onAttachedToWindow(); if (!sudahAda && terpilih >= 0) pilih(terpilih, false) }
 
     override fun onDraw(c: Canvas) {
-        val h = height.toFloat(); val r = h / 2f
-        val atas = context.dp(3f)
+        val pad = context.dp(3f); val h = tinggiChip - 2 * pad; val r = h / 2f
         for (i in label.indices) {
-            rect.set(kiri[i], atas, kiri[i] + lebar[i], h - atas)
+            rect.set(kiri[i], baris[i] + pad, kiri[i] + lebar[i], baris[i] + pad + h)
             cat.shader = null; cat.style = Paint.Style.FILL; cat.color = if (i == tekanIdx) Tema.kacaKuat else Tema.kaca
             c.drawRoundRect(rect, r, r, cat)
             cat.style = Paint.Style.STROKE; cat.strokeWidth = context.dp(1f); cat.color = Tema.tepiRedup; c.drawRoundRect(rect, r, r, cat)
         }
         if (terpilih >= 0) {
-            rect.set(px, atas, px + pw, h - atas)
+            rect.set(px, py + pad, px + pw, py + pad + h)
             cat.style = Paint.Style.FILL
             cat.shader = LinearGradient(rect.left, 0f, rect.right, 0f, Tema.aksen, Tema.sian, Shader.TileMode.CLAMP)
             c.drawRoundRect(rect, r, r, cat); cat.shader = null
@@ -397,18 +421,21 @@ class KChips(ctx: Context, private val label: List<String>, pilih: Int, private 
         val fm = huruf.fontMetrics
         for (i in label.indices) {
             // Teks putih hanya saat penanda sudah menutupi chip, supaya terlihat menyatu saat meluncur.
-            val tutup = terpilih >= 0 && (kiri[i] + lebar[i] / 2f) in px..(px + pw)
+            val tutup = terpilih >= 0 && (kiri[i] + lebar[i] / 2f) in px..(px + pw) && abs(baris[i] - py) < tinggiChip / 2f
             huruf.color = if (tutup) Color.WHITE else Tema.teks2
-            c.drawText(label[i], kiri[i] + padX, h / 2f - (fm.ascent + fm.descent) / 2f, huruf)
+            c.drawText(label[i], kiri[i] + padX, baris[i] + tinggiChip / 2f - (fm.ascent + fm.descent) / 2f, huruf)
         }
     }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
-        fun cari(x: Float): Int { for (i in label.indices) if (x >= kiri[i] - celah / 2 && x <= kiri[i] + lebar[i] + celah / 2) return i; return -1 }
+        fun cari(x: Float, y: Float): Int {
+            for (i in label.indices) if (x >= kiri[i] - celah / 2 && x <= kiri[i] + lebar[i] + celah / 2 && y >= baris[i] && y <= baris[i] + tinggiChip) return i
+            return -1
+        }
         when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> { tekanIdx = cari(e.x); invalidate(); return true }
+            MotionEvent.ACTION_DOWN -> { tekanIdx = cari(e.x, e.y); invalidate(); return true }
             MotionEvent.ACTION_UP -> {
-                val i = cari(e.x)
+                val i = cari(e.x, e.y)
                 if (i >= 0 && i == tekanIdx) { tekanIdx = -1; pilih(i); performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK); onPick(i) }
                 tekanIdx = -1; invalidate(); return true
             }
@@ -536,91 +563,321 @@ class KProgress(ctx: Context) : View(ctx) {
 
 // ---------------------------------------------------------------- gauge kualitas
 
-/** Alat ukur kualitas: busur bergradasi, angka skor, dan penjelasan singkat mengapa hasilnya begitu. */
-class KGauge(ctx: Context) : View(ctx) {
-    private var skor = 0
-    private var tampil = 0f
-    private var label = ""
-    private var ringkas = ""
-    private var detail = ""
-    private var saran = ""
-    private var warna = Tema.sian
+/**
+ * Lapisan kontrol pratinjau video. Satu-satunya pemilik koordinat garis pembanding: garis, gagang, dan batas
+ * "sebelum/sesudah" dihitung dari [p] dan [rectVideo] yang sama, jadi tidak mungkin lagi bergeser satu sama lain.
+ * Menampilkan label di sudut kartu, lencana di tengah, waktu, dan seekbar penuh dari detik 0 sampai akhir.
+ *
+ * Sentuhan: dekat garis = menggeser garis (bisa saat video diputar), strip bawah = mencari posisi, lainnya = putar/jeda.
+ */
+class KBandingVideo(ctx: Context) : View(ctx) {
+    val rectVideo = RectF()
+    var p = 0.5f
+        set(v) { field = v.coerceIn(0.03f, 0.97f); invalidate() }
+    var memutar = false
+        set(v) { if (field != v) { field = v; invalidate() } }
+    var posMs = 0L
+        private set
+    var durMs = 0L
+        private set
+    var lencanaTeks = ""
+    var lencanaWarna = Tema.sian
+    var labelKiri = "SEBELUM"
+    var labelKanan = "SESUDAH"
+    var onGeser: (Float) -> Unit = {}
+    var onTap: () -> Unit = {}
+    /** Mencari posisi: pecahan 0..1 dan apakah jari sudah dilepas. */
+    var onCari: (Float, Boolean) -> Unit = { _, _ -> }
+
     private val cat = Paint(Paint.ANTI_ALIAS_FLAG)
     private val tp = TextPaint(Paint.ANTI_ALIAS_FLAG)
-    private val oval = RectF()
-    private val anim = ValueAnimator()
+    private val rect = RectF()
+    private val ikonGaris = GambarIkon.cat(ctx, Tema.aksen, 2.2f)
+    private val segitiga = Path()
+    private var mode = 0
+    private var awalX = 0f
+    private var awalY = 0f
+    private val slop = android.view.ViewConfiguration.get(ctx).scaledTouchSlop
+
+    fun setWaktu(pos: Long, dur: Long) { if (pos != posMs || dur != durMs) { posMs = pos; durMs = dur; invalidate() } }
+
+    private fun xGaris() = rectVideo.left + p * rectVideo.width()
+    private fun stripSeek() = height - context.dp(54f)
+    private fun fmt(ms: Long): String = FormatProses.waktu(ms)
+    private fun adaVideo() = rectVideo.width() > 1f && rectVideo.height() > 1f
+
+    private fun kapsul(c: Canvas, teks: String, kiri: Float, kanan: Boolean, bg: Int, fg: Int): Float {
+        tp.typeface = Typeface.DEFAULT_BOLD; tp.textSize = context.dp(10.5f); tp.letterSpacing = 0.06f; tp.color = fg
+        val w = tp.measureText(teks) + context.dp(26f)
+        val x = if (kanan) kiri - w else kiri
+        rect.set(x, context.dp(12f), x + w, context.dp(36f))
+        cat.style = Paint.Style.FILL; cat.shader = null; cat.color = bg
+        c.drawRoundRect(rect, context.dp(12f), context.dp(12f), cat)
+        val fm = tp.fontMetrics
+        tp.textAlign = Paint.Align.CENTER
+        c.drawText(teks, rect.centerX(), rect.centerY() - (fm.ascent + fm.descent) / 2f, tp)
+        tp.textAlign = Paint.Align.LEFT; tp.letterSpacing = 0f
+        return w
+    }
+
+    override fun onDraw(c: Canvas) {
+        val w = width.toFloat(); val h = height.toFloat()
+        if (adaVideo()) {
+            val x = xGaris(); val t = rectVideo.top; val b = rectVideo.bottom
+            cat.style = Paint.Style.FILL; cat.shader = null
+            for (i in 3 downTo 1) { cat.color = Color.argb(14, 0, 0, 0); c.drawRect(x - context.dp(1f) - i, t, x + context.dp(1f) + i, b, cat) }
+            cat.color = Color.WHITE; c.drawRect(x - context.dp(1f), t, x + context.dp(1f), b, cat)
+            val cy = t + (b - t) * 0.46f
+            cat.color = Color.argb(70, 0, 0, 0); c.drawCircle(x, cy + context.dp(1.5f), context.dp(19f), cat)
+            cat.color = Color.WHITE; c.drawCircle(x, cy, context.dp(18f), cat)
+            GambarIkon.gambar(c, Ikon.PANAH, x + context.dp(5f), cy, context.dp(12f), ikonGaris)
+            c.save(); c.scale(-1f, 1f, x, cy); GambarIkon.gambar(c, Ikon.PANAH, x + context.dp(5f), cy, context.dp(12f), ikonGaris); c.restore()
+        }
+        if (!memutar) {
+            val cx = w / 2f; val cy = if (adaVideo()) rectVideo.top + rectVideo.height() * 0.30f else h * 0.3f
+            cat.color = Color.argb(150, 8, 18, 40); c.drawCircle(cx, cy, context.dp(30f), cat)
+            segitiga.reset()
+            segitiga.moveTo(cx - context.dp(8f), cy - context.dp(12f)); segitiga.lineTo(cx + context.dp(13f), cy); segitiga.lineTo(cx - context.dp(8f), cy + context.dp(12f)); segitiga.close()
+            cat.color = Color.WHITE; c.drawPath(segitiga, cat)
+        }
+        // Label di sudut kartu, lencana di tengah (disembunyikan bila tidak muat).
+        val wKiri = kapsul(c, labelKiri, context.dp(12f), false, Color.argb(235, 255, 255, 255), Tema.teks)
+        val wKanan = kapsul(c, labelKanan, w - context.dp(12f), true, Tema.aksen, Color.WHITE)
+        if (lencanaTeks.isNotEmpty()) {
+            tp.typeface = Typeface.DEFAULT_BOLD; tp.textSize = context.dp(11.5f); tp.color = Tema.teks
+            val maksLebar = w - context.dp(24f)
+            val teks = TextUtils.ellipsize(lencanaTeks, tp, maksLebar - context.dp(36f), TextUtils.TruncateAt.END).toString()
+            val lw = tp.measureText(teks) + context.dp(36f)
+            val kiri = (w - lw) / 2f
+            // Baris pertama (sejajar label sudut) bila muat; bila tidak, turun ke baris kedua supaya tidak hilang.
+            val muatSebaris = kiri > context.dp(12f) + wKiri + context.dp(8f) && kiri + lw < w - context.dp(12f) - wKanan - context.dp(8f)
+            val atas = if (muatSebaris) context.dp(12f) else context.dp(42f)
+            rect.set(kiri, atas, kiri + lw, atas + context.dp(24f))
+            cat.color = Color.argb(235, 255, 255, 255); c.drawRoundRect(rect, context.dp(12f), context.dp(12f), cat)
+            cat.color = lencanaWarna; c.drawCircle(rect.left + context.dp(13f), rect.centerY(), context.dp(4f), cat)
+            val fm = tp.fontMetrics
+            c.drawText(teks, rect.left + context.dp(24f), rect.centerY() - (fm.ascent + fm.descent) / 2f, tp)
+        }
+        // Waktu dan seekbar.
+        if (durMs > 0) {
+            val xl = context.dp(16f); val xr = w - context.dp(16f); val ty = h - context.dp(22f)
+            val f = (posMs.toFloat() / durMs).coerceIn(0f, 1f)
+            cat.color = Color.argb(70, 255, 255, 255)
+            c.drawRoundRect(xl, ty - context.dp(2.5f), xr, ty + context.dp(2.5f), context.dp(3f), context.dp(3f), cat)
+            val xp = xl + (xr - xl) * f
+            if (xp > xl) {
+                cat.shader = LinearGradient(xl, 0f, max(xr, xl + 1f), 0f, Tema.aksenTerang, Tema.sian, Shader.TileMode.CLAMP)
+                c.drawRoundRect(xl, ty - context.dp(2.5f), xp, ty + context.dp(2.5f), context.dp(3f), context.dp(3f), cat); cat.shader = null
+            }
+            cat.color = Color.WHITE; c.drawCircle(xp, ty, context.dp(8f), cat)
+            cat.color = Tema.aksen; c.drawCircle(xp, ty, context.dp(3.4f), cat)
+            tp.typeface = Typeface.DEFAULT_BOLD; tp.textSize = context.dp(11f); tp.color = Color.WHITE
+            c.drawText(fmt(posMs), xl, ty - context.dp(14f), tp)
+            tp.textAlign = Paint.Align.RIGHT; tp.color = Color.argb(200, 255, 255, 255)
+            c.drawText(fmt(durMs), xr, ty - context.dp(14f), tp); tp.textAlign = Paint.Align.LEFT
+        }
+    }
+
+    private fun frac(x: Float): Float = ((x - context.dp(16f)) / max(1f, width - context.dp(32f))).coerceIn(0f, 1f)
+
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                awalX = e.x; awalY = e.y
+                val dekatGaris = adaVideo() && abs(e.x - xGaris()) < context.dp(34f) && e.y >= rectVideo.top && e.y < stripSeek()
+                mode = when {
+                    durMs > 0 && e.y >= stripSeek() -> 2
+                    dekatGaris -> 1
+                    else -> 0
+                }
+                if (mode != 0) parent?.requestDisallowInterceptTouchEvent(true)
+                if (mode == 2) onCari(frac(e.x), false)
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                when (mode) {
+                    1 -> if (adaVideo()) { p = (e.x - rectVideo.left) / rectVideo.width(); onGeser(p) }
+                    2 -> onCari(frac(e.x), false)
+                }
+                return true
+            }
+            MotionEvent.ACTION_UP -> {
+                when (mode) {
+                    2 -> onCari(frac(e.x), true)
+                    0 -> if (abs(e.x - awalX) < slop && abs(e.y - awalY) < slop) onTap()
+                }
+                mode = 0; return true
+            }
+            MotionEvent.ACTION_CANCEL -> { mode = 0; return true }
+        }
+        return true
+    }
+}
+
+/** Menyembunyikan bagian kiri anaknya: dipakai untuk menampilkan video "sesudah" hanya di kanan garis pembanding. */
+class KKlipKanan(ctx: Context) : FrameLayout(ctx) {
+    var bagianKiri = 0f
+        set(v) { field = v; invalidate() }
+    override fun dispatchDraw(c: Canvas) {
+        c.save(); c.clipRect(bagianKiri, 0f, width.toFloat(), height.toFloat())
+        super.dispatchDraw(c)
+        c.restore()
+    }
+}
+
+/** Ringkasan hasil di tab Video: satu pil kualitas dan kisi statistik. Pengganti alat ukur bercincin. */
+class KRingkasan(ctx: Context) : View(ctx) {
+    class Stat(val label: String, val nilai: String, val sub: String)
+    private var kualitas = ""
+    private var warna = Tema.sian
+    private var stat: List<Stat> = emptyList()
+    private var ket = ""
+    private val cat = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val tp = TextPaint(Paint.ANTI_ALIAS_FLAG)
+    private val rect = RectF()
     private var tata: StaticLayout? = null
-    private var lebarTata = 0
 
-    init { background = KacaDrawable(ctx, 26f, Color.WHITE, 0, true); minimumHeight = ctx.dp(150f).toInt() }
-
-    fun set(r: Perencana.Rencana, penjelasan: String) {
-        skor = r.skor; label = r.tingkat.label; ringkas = r.ringkas
-        detail = "%.3f bit per piksel  ·  perkiraan %.0f MB".format(r.bpp, r.perkiraanMb)
-        saran = penjelasan; warna = Tema.warnaSkor(r.skor); tata = null
-        anim.cancel(); anim.setFloatValues(tampil, r.skor.toFloat()); anim.duration = 600; anim.interpolator = DecelerateInterpolator()
-        anim.removeAllUpdateListeners(); anim.addUpdateListener { tampil = it.animatedValue as Float; invalidate() }; anim.start()
-        requestLayout()
+    fun set(kualitas: String, warna: Int, stat: List<Stat>, ket: String) {
+        this.kualitas = kualitas; this.warna = warna; this.stat = stat; this.ket = ket; tata = null
+        requestLayout(); invalidate()
     }
 
     private fun buatTata(w: Int): StaticLayout {
-        tp.textSize = context.dp(12f); tp.color = Tema.teks2
-        return StaticLayout.Builder.obtain(saran, 0, saran.length, tp, w).setAlignment(Layout.Alignment.ALIGN_NORMAL).setLineSpacing(0f, 1.1f).build()
+        tp.textSize = context.dp(12f); tp.typeface = Typeface.DEFAULT; tp.color = Tema.teks2
+        return StaticLayout.Builder.obtain(ket, 0, ket.length, tp, max(10, w)).setLineSpacing(0f, 1.12f).build()
     }
+
+    private fun barisStat() = (stat.size + 1) / 2
 
     override fun onMeasure(wm: Int, hm: Int) {
         val w = MeasureSpec.getSize(wm)
-        val dalam = (w - context.dp(32f)).toInt()
-        val t = buatTata(max(10, dalam)); tata = t; lebarTata = dalam
-        setMeasuredDimension(w, (context.dp(132f) + t.height + context.dp(14f)).toInt())
+        val t = buatTata(w); tata = t
+        val h = context.dp(26f) + context.dp(12f) + barisStat() * context.dp(58f) + max(0, barisStat() - 1) * context.dp(8f) + (if (ket.isEmpty()) 0f else context.dp(10f) + t.height)
+        setMeasuredDimension(w, h.toInt())
     }
 
     override fun onDraw(c: Canvas) {
         val w = width.toFloat()
-        val d = context.dp(104f)
-        val cx = w / 2f; val top = context.dp(16f)
-        oval.set(cx - d / 2, top, cx + d / 2, top + d)
-        val tebal = context.dp(9f)
-        cat.style = Paint.Style.STROKE; cat.strokeWidth = tebal; cat.strokeCap = Paint.Cap.ROUND; cat.shader = null
-        cat.color = Color.argb(70, 40, 92, 170)
-        c.drawArc(oval, 135f, 270f, false, cat)
-        val sapu = 270f * (tampil / 100f)
-        if (sapu > 0.5f) {
-            c.save()
-            cat.shader = SweepGradient(cx, top + d / 2, intArrayOf(Tema.rendah, Tema.cukup, Tema.bagus, Tema.sian, Tema.rendah), floatArrayOf(0f, 0.25f, 0.5f, 0.75f, 1f))
-            c.rotate(135f, cx, top + d / 2)
-            val o2 = RectF(oval)
-            c.drawArc(o2, 0f, sapu, false, cat); c.restore(); cat.shader = null
+        tp.typeface = Typeface.DEFAULT_BOLD; tp.textSize = context.dp(12f)
+        val lebarPil = tp.measureText(kualitas) + context.dp(40f)
+        rect.set(0f, 0f, lebarPil, context.dp(26f))
+        cat.style = Paint.Style.FILL; cat.shader = null; cat.color = Tema.alpha(warna, 0.16f)
+        c.drawRoundRect(rect, context.dp(13f), context.dp(13f), cat)
+        cat.color = warna; c.drawCircle(context.dp(14f), context.dp(13f), context.dp(4.5f), cat)
+        tp.color = Color.argb(255, (Color.red(warna) * 0.62f).toInt(), (Color.green(warna) * 0.62f).toInt(), (Color.blue(warna) * 0.62f).toInt())
+        val fm = tp.fontMetrics
+        c.drawText(kualitas, context.dp(26f), context.dp(13f) - (fm.ascent + fm.descent) / 2f, tp)
+        val gap = context.dp(10f); val kw = (w - gap) / 2f; val kh = context.dp(58f)
+        for ((i, s) in stat.withIndex()) {
+            val x = (i % 2) * (kw + gap); val y = context.dp(38f) + (i / 2) * (kh + context.dp(8f))
+            rect.set(x, y, x + kw, y + kh)
+            cat.color = Tema.alpha(Tema.aksen, 0.06f); c.drawRoundRect(rect, context.dp(14f), context.dp(14f), cat)
+            tp.typeface = Typeface.DEFAULT_BOLD; tp.textSize = context.dp(9.5f); tp.letterSpacing = 0.08f; tp.color = Tema.teks3
+            c.drawText(TextUtils.ellipsize(s.label.uppercase(), tp, kw - context.dp(24f), TextUtils.TruncateAt.END).toString(), x + context.dp(12f), y + context.dp(17f), tp)
+            tp.letterSpacing = 0f; tp.textSize = context.dp(16f); tp.color = Tema.teks
+            c.drawText(TextUtils.ellipsize(s.nilai, tp, kw - context.dp(24f), TextUtils.TruncateAt.END).toString(), x + context.dp(12f), y + context.dp(37f), tp)
+            tp.typeface = Typeface.DEFAULT; tp.textSize = context.dp(10.5f); tp.color = Tema.teks2
+            c.drawText(TextUtils.ellipsize(s.sub, tp, kw - context.dp(24f), TextUtils.TruncateAt.END).toString(), x + context.dp(12f), y + context.dp(52f), tp)
         }
-        tp.textAlign = Paint.Align.CENTER; tp.typeface = Typeface.DEFAULT_BOLD; tp.color = Tema.teks; tp.textSize = context.dp(30f)
-        c.drawText(tampil.toInt().toString(), cx, top + d / 2 + context.dp(8f), tp)
-        tp.textSize = context.dp(11f); tp.color = warna
-        c.drawText(label.uppercase(), cx, top + d / 2 + context.dp(26f), tp)
-        tp.textAlign = Paint.Align.CENTER; tp.typeface = Typeface.DEFAULT_BOLD; tp.textSize = context.dp(13.5f); tp.color = Tema.teks
-        c.drawText(ringkas, cx, top + d + context.dp(18f), tp)
-        tp.typeface = Typeface.DEFAULT; tp.textSize = context.dp(11f); tp.color = Tema.teks3
-        c.drawText(detail, cx, top + d + context.dp(34f), tp)
-        tp.textAlign = Paint.Align.LEFT
-        tata?.let { c.save(); c.translate(context.dp(16f), top + d + context.dp(46f)); it.draw(c); c.restore() }
+        tata?.let { c.save(); c.translate(0f, context.dp(38f) + barisStat() * kh + max(0, barisStat() - 1) * context.dp(8f) + context.dp(10f)); it.draw(c); c.restore() }
     }
 }
 
-/** Lencana kecil di atas pratinjau: titik berwarna dan ringkasan hasil. */
-class KLencana(ctx: Context) : View(ctx) {
-    private var teks = ""
-    private var warna = Tema.sian
-    private val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.DEFAULT_BOLD; textSize = ctx.dp(11.5f); color = Tema.teks }
+/**
+ * Kartu proses di atas pratinjau saat video dijernihkan: judul, persen besar, bar kemajuan, tahap, perkiraan sisa waktu,
+ * dan tombol Batal. Menelan semua sentuhan supaya pratinjau di belakangnya tidak ikut bereaksi.
+ */
+class KProses(ctx: Context) : View(ctx) {
+    var judul = "Menjernihkan video"
+    private var persen = -1
+    private var tahap = ""
+    private var sisa = ""
+    var onBatal: () -> Unit = {}
     private val cat = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val tp = TextPaint(Paint.ANTI_ALIAS_FLAG)
     private val rect = RectF()
-    fun set(t: String, w: Int) { teks = t; warna = w; requestLayout(); invalidate() }
-    override fun onMeasure(wm: Int, hm: Int) = setMeasuredDimension((tp.measureText(teks) + context.dp(34f)).toInt(), context.dp(26f).toInt())
+    private val rectBatal = RectF()
+    private val ikon = GambarIkon.cat(ctx, Tema.aksen, 2f)
+    private var sudut = 0f
+    private var tampil = 0f
+    private var geser = 0f
+    private val anim = ValueAnimator.ofFloat(0f, 1f).apply {
+        duration = 1200; repeatCount = ValueAnimator.INFINITE; interpolator = android.view.animation.LinearInterpolator()
+        addUpdateListener { geser = it.animatedValue as Float; sudut = geser * 360f; tampil += ((if (persen < 0) 0 else persen) - tampil) * 0.25f; invalidate() }
+    }
+    init { isClickable = true; isFocusable = false }
+
+    fun perbarui(persen: Int, tahap: String, sisa: String) { this.persen = persen; this.tahap = tahap; this.sisa = sisa; invalidate() }
+    override fun onAttachedToWindow() { super.onAttachedToWindow(); anim.start() }
+    override fun onDetachedFromWindow() { anim.cancel(); super.onDetachedFromWindow() }
+
     override fun onDraw(c: Canvas) {
-        val h = height.toFloat()
-        rect.set(0f, 0f, width.toFloat(), h)
-        cat.style = Paint.Style.FILL; cat.color = Color.argb(238, 255, 255, 255); c.drawRoundRect(rect, h / 2, h / 2, cat)
-        cat.color = warna; c.drawCircle(context.dp(12f), h / 2, context.dp(4f), cat)
+        val w = width.toFloat(); val h = height.toFloat()
+        cat.style = Paint.Style.FILL; cat.shader = null; cat.color = Color.argb(214, 240, 246, 255); c.drawRect(0f, 0f, w, h, cat)
+        val cw = min(context.dp(300f), w - context.dp(32f)); val dalam = cw - context.dp(44f)
+        tp.typeface = Typeface.DEFAULT; tp.textSize = context.dp(12f); tp.color = Tema.teks2
+        val tTahap = StaticLayout.Builder.obtain(tahap, 0, tahap.length, tp, max(10, dalam.toInt())).setMaxLines(3).setEllipsize(TextUtils.TruncateAt.END).setAlignment(Layout.Alignment.ALIGN_CENTER).build()
+        val adaPersen = persen >= 0
+        val cardH = context.dp(24f) + context.dp(44f) + context.dp(12f) + context.dp(24f) + (if (adaPersen) context.dp(46f) else context.dp(10f)) +
+            context.dp(8f) + context.dp(12f) + tTahap.height + (if (sisa.isNotEmpty()) context.dp(22f) else 0f) + context.dp(10f) + context.dp(16f) + context.dp(20f)
+        val total = cardH + context.dp(54f)
+        val x0 = (w - cw) / 2f; val yKartu = max(context.dp(8f), (h - total) / 2f); var y = yKartu; val cx = w / 2f
+        // Kartu putih bersudut 24dp dengan bayangan lembut.
+        for (i in 5 downTo 1) { cat.color = Color.argb(9, 30, 80, 170); c.drawRoundRect(x0 + context.dp(1.5f), y + context.dp(1.1f * i), x0 + cw - context.dp(1.5f), y + cardH + context.dp(1.1f * i), context.dp(24f), context.dp(24f), cat) }
+        cat.color = Color.WHITE; c.drawRoundRect(x0, y, x0 + cw, y + cardH, context.dp(24f), context.dp(24f), cat)
+        cat.style = Paint.Style.STROKE; cat.strokeWidth = context.dp(1f); cat.color = Tema.tepiRedup; c.drawRoundRect(x0, y, x0 + cw, y + cardH, context.dp(24f), context.dp(24f), cat)
+        cat.style = Paint.Style.FILL
+        y += context.dp(24f)
+        val icy = y + context.dp(22f)
+        cat.color = Tema.alpha(Tema.aksen, 0.10f); c.drawCircle(cx, icy, context.dp(22f), cat)
+        cat.style = Paint.Style.STROKE; cat.strokeWidth = context.dp(3f); cat.strokeCap = Paint.Cap.ROUND; cat.color = Tema.aksen
+        rect.set(cx - context.dp(26f), icy - context.dp(26f), cx + context.dp(26f), icy + context.dp(26f))
+        c.drawArc(rect, sudut, 90f, false, cat)
+        cat.style = Paint.Style.FILL
+        GambarIkon.gambar(c, Ikon.KILAT, cx, icy, context.dp(20f), ikon)
+        y += context.dp(44f) + context.dp(12f)
+        tp.typeface = Typeface.DEFAULT_BOLD; tp.textSize = context.dp(17f); tp.color = Tema.teks; tp.textAlign = Paint.Align.CENTER
+        c.drawText(judul, cx, y + context.dp(17f), tp)
+        y += context.dp(24f)
+        if (adaPersen) {
+            tp.textSize = context.dp(34f); tp.color = Tema.aksen
+            c.drawText("${tampil.toInt()}%", cx, y + context.dp(34f), tp)
+            y += context.dp(46f)
+        } else y += context.dp(10f)
+        y += context.dp(8f)
+        val bx = x0 + context.dp(22f); val bw = cw - context.dp(44f)
+        cat.color = Tema.jalur; c.drawRoundRect(bx, y, bx + bw, y + context.dp(8f), context.dp(4f), context.dp(4f), cat)
+        val isi = if (adaPersen) max(context.dp(8f), bw * tampil / 100f) else bw * 0.3f
+        val mulai = if (adaPersen) 0f else (bw + isi) * geser - isi
+        rect.set(bx + max(0f, mulai), y, bx + min(bw, mulai + isi), y + context.dp(8f))
+        cat.shader = LinearGradient(rect.left, 0f, max(rect.right, rect.left + 1f), 0f, Tema.aksenTerang, Tema.sian, Shader.TileMode.CLAMP)
+        c.drawRoundRect(rect, context.dp(4f), context.dp(4f), cat); cat.shader = null
+        y += context.dp(8f) + context.dp(12f)
+        c.save(); c.translate(x0 + context.dp(22f), y); tTahap.draw(c); c.restore()
+        y += tTahap.height
+        if (sisa.isNotEmpty()) {
+            tp.typeface = Typeface.DEFAULT_BOLD; tp.textSize = context.dp(12f); tp.color = Tema.teks
+            c.drawText(sisa, cx, y + context.dp(16f), tp); y += context.dp(22f)
+        }
+        y += context.dp(10f)
+        tp.typeface = Typeface.DEFAULT; tp.textSize = context.dp(11f); tp.color = Tema.teks3
+        c.drawText(TextUtils.ellipsize("Layar tetap menyala. Jangan tutup Pixora.", tp, dalam, TextUtils.TruncateAt.END).toString(), cx, y + context.dp(12f), tp)
+        tp.textAlign = Paint.Align.LEFT
+        // Tombol Batal di bawah kartu.
+        val bwBatal = context.dp(120f)
+        rectBatal.set(cx - bwBatal / 2f, yKartu + cardH + context.dp(10f), cx + bwBatal / 2f, yKartu + cardH + context.dp(50f))
+        cat.style = Paint.Style.FILL; cat.color = Color.WHITE; c.drawRoundRect(rectBatal, context.dp(20f), context.dp(20f), cat)
+        cat.style = Paint.Style.STROKE; cat.strokeWidth = context.dp(1.2f); cat.color = Tema.alpha(Tema.rendah, 0.5f); c.drawRoundRect(rectBatal, context.dp(20f), context.dp(20f), cat)
+        cat.style = Paint.Style.FILL
+        tp.typeface = Typeface.DEFAULT_BOLD; tp.textSize = context.dp(14f); tp.color = Tema.rendah; tp.textAlign = Paint.Align.CENTER
         val fm = tp.fontMetrics
-        c.drawText(teks, context.dp(22f), h / 2 - (fm.ascent + fm.descent) / 2, tp)
+        c.drawText("Batal", rectBatal.centerX(), rectBatal.centerY() - (fm.ascent + fm.descent) / 2f, tp)
+        tp.textAlign = Paint.Align.LEFT
+    }
+
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        if (e.actionMasked == MotionEvent.ACTION_UP && rectBatal.contains(e.x, e.y)) { performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK); onBatal() }
+        return true
     }
 }
 

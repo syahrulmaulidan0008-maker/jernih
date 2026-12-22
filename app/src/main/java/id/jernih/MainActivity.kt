@@ -63,6 +63,8 @@ import androidx.media3.common.audio.ChannelMixingMatrix
 import androidx.media3.effect.FrameDropEffect
 import androidx.media3.effect.Presentation
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.SeekParameters
+import androidx.media3.common.PlaybackException
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.DefaultEncoderFactory
 import androidx.media3.transformer.EditedMediaItem
@@ -106,8 +108,18 @@ class MainActivity : Activity(), wa.Events {
     private var linked = false
     private var terhubung = false
     private var pill: KPill? = null
-    private var lencana: KLencana? = null
-    private var gauge: KGauge? = null
+    private var lapBanding: KBandingVideo? = null
+    private var ringkasan: KRingkasan? = null
+    private var prosesView: KProses? = null
+    private var waktuMulaiProses = 0L
+    private var persenProses = 0
+    private var tahapKustom: String? = null
+    /** Mode pratinjau video: LIVE = efek GPU langsung, HASIL = asli dan hasil olahan berdampingan, POSTER = satu frame. */
+    private enum class ModePreview { NONE, LIVE, HASIL, POSTER }
+    private var modePreview = ModePreview.NONE
+    private var pemutarAsli: ExoPlayer? = null
+    private var pemutarHasil: ExoPlayer? = null
+    private var posisiBanding = 0.5f
     private var ketAsli: TextView? = null
     private var pbExport: KProgress? = null
     private var aurora: AuroraView? = null
@@ -230,14 +242,14 @@ class MainActivity : Activity(), wa.Events {
         Kirim.pendengar = null
         if (FpsKerja.pendengar === fpsPendengar) FpsKerja.pendengar = null
         batalEkspor()
-        player?.release(); player = null
+        player?.release(); player = null; lepasPemutarHasil()
         anims.forEach { it.cancel() }
         super.onDestroy()
     }
 
     override fun onStart() { super.onStart(); terlihat = true }
 
-    override fun onStop() { terlihat = false; player?.pause(); super.onStop() }
+    override fun onStop() { terlihat = false; player?.pause(); pemutarAsli?.pause(); pemutarHasil?.pause(); super.onStop() }
 
     override fun onBackPressed() {
         when (layar) {
@@ -288,7 +300,7 @@ class MainActivity : Activity(), wa.Events {
         pudarkanLayarLama(arah)
         anims.forEach { it.cancel() }; anims.clear()
         konten.removeAllViews()
-        cmp = null; cmpBar = null; pill = null; lencana = null; gauge = null; pbExport = null
+        cmp = null; cmpBar = null; pill = null; lapBanding = null; ringkasan = null; prosesView = null; pbExport = null; modePreview = ModePreview.NONE
         for (i in sbs.indices) sbs[i] = null
         sbKej = null; barisPreset = null
         root = LinearLayout(this).apply {
@@ -334,21 +346,37 @@ class MainActivity : Activity(), wa.Events {
             parent.addView(this, l)
         }
 
-    private fun chips(nama: List<String>, pilih: Int, parent: LinearLayout = root, f: (Int) -> Unit): KChips {
-        val k = KChips(this, nama, pilih, f)
-        parent.addView(HorizontalScrollView(this).apply {
+    /** [bungkus] = true menurunkan chip yang tidak muat ke baris berikutnya, jadi tidak ada yang terpotong di tepi layar. */
+    private fun chips(nama: List<String>, pilih: Int, parent: LinearLayout = root, bungkus: Boolean = false, f: (Int) -> Unit): KChips {
+        val k = KChips(this, nama, pilih, f, bungkus)
+        if (bungkus) parent.addView(k, lp(-1, -2).apply { topMargin = d(4) })
+        else parent.addView(HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER; addView(k)
         }, lp(-1, -2).apply { topMargin = d(6) })
         return k
     }
 
+    /** Judul bagian di panel: huruf kapital kecil berwarna lembut, jarak konsisten antar bagian. */
+    private fun bagian(parent: LinearLayout, judul: String) {
+        parent.addView(TextView(this).apply {
+            text = judul.uppercase(); textSize = 10.5f; typeface = Typeface.DEFAULT_BOLD; letterSpacing = 0.1f
+            setTextColor(Tema.teks3); setPadding(d(2), 0, 0, 0)
+        }, lp(-1, -2).apply { topMargin = if (parent.childCount == 0) d(10) else d(20) })
+    }
+
+    private fun petunjuk(s: String, parent: LinearLayout): TextView =
+        text(s, 12f, redup, parent).apply { gravity = Gravity.START; setPadding(d(2), d(6), 0, d(2)) }
+
     private fun slider(p: LinearLayout, nama: String, awal: Int, maks: Int = 100, fmt: (Int) -> String = { "$it" },
                        onVal: (Int) -> Unit, onStop: () -> Unit = {}): SeekBar {
         val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        val v = TextView(this).apply { text = fmt(awal); setTextColor(hijau); textSize = 14f; typeface = Typeface.DEFAULT_BOLD }
-        row.addView(TextView(this).apply { text = nama; setTextColor(gelap); textSize = 15f }, lp(0, -2, 1f))
+        val v = TextView(this).apply {
+            text = fmt(awal); setTextColor(Tema.aksen); textSize = 12f; typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
+            background = bulat(Tema.alpha(Tema.aksen, 0.10f), 12); setPadding(d(10), d(3), d(10), d(3))
+        }
+        row.addView(TextView(this).apply { text = nama; setTextColor(gelap); textSize = 14f; typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL) }, lp(0, -2, 1f))
         row.addView(v)
-        p.addView(row, lp(-1, -2).apply { topMargin = d(10) })
+        p.addView(row, lp(-1, -2).apply { topMargin = d(12) })
         val sb = KSlider(this).apply {
             max = maks; progress = awal
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
@@ -1186,7 +1214,7 @@ class MainActivity : Activity(), wa.Events {
             .setNegativeButton("Batal", null).show()
     }
 
-    private fun kembali() { batalEkspor(); player?.release(); player = null; vEfek = null; vDeblok = null; resetMedia(); home() }
+    private fun kembali() { batalEkspor(); player?.release(); player = null; lepasPemutarHasil(); vEfek = null; vDeblok = null; modePreview = ModePreview.NONE; resetMedia(); home() }
 
     private fun layarNyala(on: Boolean) {
         val flag = android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
@@ -1221,6 +1249,7 @@ class MainActivity : Activity(), wa.Events {
         try { trafo?.cancel() } catch (e: Throwable) {}
         trafo = null; sibuk = false; kirimSetelah = false; simpanSetelah = false; layarNyala(false)
         aurora?.jeda(false); pbExport?.visibility = View.GONE
+        sembunyikanProses()
     }
 
     /** Pengaturan berubah: hasil lama tidak boleh ikut terkirim. */
@@ -1228,7 +1257,11 @@ class MainActivity : Activity(), wa.Events {
         versi++
         val ada = out != null
         out = null; cmpFile = null; cmpBar?.isEnabled = false
-        if (ada && isVideo) note("Pengaturan berubah. Video akan dijernihkan ulang sebelum dikirim.")
+        if (ada && isVideo) {
+            note("Pengaturan berubah. Video akan dijernihkan ulang sebelum dikirim.")
+            // Hasil lama tidak berlaku lagi: kembali ke pratinjau langsung yang mengikuti pengaturan baru.
+            if (layar == 4 && !sibuk && modePreview == ModePreview.HASIL) { lepasPemutarHasil(); siapkanPemutar(pasang = false); pilihPreview(true) }
+        }
     }
 
     // ---------- galeri di dalam Pixora ----------
@@ -1312,8 +1345,8 @@ class MainActivity : Activity(), wa.Events {
         presetIdx = 0
         screen(if (isVideo) "Jernihkan video" else "Jernihkan foto", scroll = false, withInfo = false, back = true)
         out = null; cmpFile = null; gen++; tab = 0; autoAtur = atur
-        root.addView(TextView(this).apply {
-            text = if (isVideo) "Pertahankan kualitas asli. Pixora hanya memperbaiki bagian yang memang perlu." else "Tingkatkan detail foto dengan hasil yang tetap natural."
+        if (!isVideo) root.addView(TextView(this).apply {
+            text = "Tingkatkan detail foto dengan hasil yang tetap natural."
             textSize = 12.5f; setTextColor(redup); gravity = Gravity.START
             maxLines = 2; setPadding(d(4), d(2), d(4), d(8))
         }, lp(-1, -2))
@@ -1330,24 +1363,20 @@ class MainActivity : Activity(), wa.Events {
             ellipsize = TextUtils.TruncateAt.END; setPadding(0, d(6), 0, d(6))
         }
         root.addView(info, lp(-1, -2).apply { topMargin = d(4); bottomMargin = d(4) })
-        val pe = KProgress(this).apply { visibility = View.GONE }
-        pbExport = pe
-        root.addView(pe, lp(-1, d(6)).apply { bottomMargin = d(4) })
-        lencana = KLencana(this)
         val kb = buatKirimBox()
         kirimBox = kb
         root.addView(kb, lp(-1, -2).apply { bottomMargin = d(4) })
         cv.onZoom = { z -> if (z > 1f) note("Zoom ${"%.1f".format(z)}x. Ketuk dua kali untuk kembali.") }
         if (!isVideo) cv.set(prevSrc ?: orig!!, null)
-        note("Geser pembatas untuk membandingkan. Cubit untuk memperbesar detail.")
+        note(if (isVideo) "Ketuk video untuk memutar dari awal sampai akhir. Geser garis untuk membandingkan sebelum dan sesudah." else "Geser pembatas untuk membandingkan. Cubit untuk memperbesar detail.")
         root.addView(tabBar(listOf("Alat", if (isVideo) "Video" else "Hasil"), 0) { tab = it; tampilTab() }, lp(-1, d(50)).apply { topMargin = d(6) })
         panelBox = FrameLayout(this).apply { background = kaca(24) }
-        root.addView(panelBox, lp(-1, (resources.displayMetrics.heightPixels * 0.29f).toInt().coerceAtLeast(d(190))).apply { topMargin = d(10); bottomMargin = d(8) })
+        root.addView(panelBox, lp(-1, (resources.displayMetrics.heightPixels * 0.33f).toInt().coerceAtLeast(d(200))).apply { topMargin = d(10); bottomMargin = d(8) })
         panelBox.background = KacaDrawable(this, 24f, Color.WHITE)
         panelBox.elevation = d(2).toFloat()
         val aksi = LinearLayout(this)
         root.addView(aksi, lp(-1, -2).apply { topMargin = d(6) })
-        button("Pratinjau", false, aksi, 1f, Ikon.MAIN) { if (isVideo) exportVideo(0, 3000, true) else refreshPreview() }
+        button("Pratinjau", false, aksi, 1f, Ikon.MAIN) { if (isVideo) pratinjauPenuh() else refreshPreview() }
         button("Kirim ke Status", true, aksi, 1.5f, Ikon.KIRIM) { kirimDialog() }
         if (isVideo) siapkanPemutar()
         tampilTab()
@@ -1355,20 +1384,36 @@ class MainActivity : Activity(), wa.Events {
         tampilProgres()
     }
 
-    private fun pilihPreview() {
+    private fun pilihPreview(paksa: Boolean = false) {
+        if (!::previewBox.isInitialized) return
+        val mau = when {
+            !isVideo || sibuk -> ModePreview.POSTER
+            out?.exists() == true -> ModePreview.HASIL
+            else -> ModePreview.LIVE
+        }
+        // Pratinjau tidak bergantung pada tab Alat atau Video: dibangun ulang hanya bila modenya berubah.
+        if (!paksa && mau == modePreview && previewBox.childCount > 0) return
+        tickVideo?.let { pewaktu.removeCallbacks(it) }
+        modePreview = mau
         previewBox.removeAllViews()
-        val p = player
-        if (isVideo && p != null && tab == 0) {
-            previewBox.addView(buatPemutar(p), FrameLayout.LayoutParams(-1, -1))
-            note("Ketuk untuk memutar. Geser garis untuk membandingkan sebelum dan sesudah.")
-        } else {
-            p?.pause()
-            cmp?.let { previewBox.addView(it, FrameLayout.LayoutParams(-1, -1)) }
+        lapBanding = null
+        when (mau) {
+            ModePreview.LIVE -> {
+                lepasPemutarHasil()
+                if (player == null) siapkanPemutar(pasang = false)
+                previewBox.addView(buatPemutar(player!!), FrameLayout.LayoutParams(-1, -1))
+            }
+            ModePreview.HASIL -> {
+                player?.release(); player = null; vEfek = null; vDeblok = null
+                previewBox.addView(buatPembandingHasil(out!!), FrameLayout.LayoutParams(-1, -1))
+            }
+            else -> {
+                player?.pause(); lepasPemutarHasil()
+                cmp?.let { (it.parent as? android.view.ViewGroup)?.removeView(it); previewBox.addView(it, FrameLayout.LayoutParams(-1, -1)) }
+            }
         }
-        lencana?.let { l ->
-            (l.parent as? android.view.ViewGroup)?.removeView(l)
-            if (isVideo) previewBox.addView(l, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = d(50) })
-        }
+        prosesView?.let { if (sibuk) { (it.parent as? android.view.ViewGroup)?.removeView(it); previewBox.addView(it, FrameLayout.LayoutParams(-1, -1)) } }
+        segarkanKualitas()
     }
 
     private fun tampilTab() {
@@ -1377,7 +1422,14 @@ class MainActivity : Activity(), wa.Events {
         for (i in sbs.indices) sbs[i] = null
         pilihPreview()
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(d(16), d(4), d(16), d(14)) }
-        panelBox.addView(ScrollView(this).apply { addView(col) }, FrameLayout.LayoutParams(-1, -1))
+        panelBox.addView(ScrollView(this).apply { isVerticalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER; addView(col) }, FrameLayout.LayoutParams(-1, -1))
+        // Pudar di tepi bawah memberi petunjuk bahwa isi panel masih bisa digulir.
+        panelBox.addView(View(this).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Color.argb(0, 255, 255, 255), Color.argb(245, 255, 255, 255))).apply {
+                cornerRadii = floatArrayOf(0f, 0f, 0f, 0f, d(24).toFloat(), d(24).toFloat(), d(24).toFloat(), d(24).toFloat())
+            }
+            isClickable = false
+        }, FrameLayout.LayoutParams(-1, d(30), Gravity.BOTTOM))
         if (tab == 0) tabAlat(col) else tabHasil(col)
         segarkanKualitas()
     }
@@ -1426,18 +1478,34 @@ class MainActivity : Activity(), wa.Events {
         if (!isVideo || vW <= 0) return
         val m = masukan()
         val r = Perencana.rencanakan(m)
-        val batasMb = 0
-        val pertahankan = bolehPertahankanSumber(0L, 60_000L, batasMb)
+        val pertahankan = bolehPertahankanSumber(0L, 60_000L, 0)
+        val fpsTeks = { f: Float -> "%.0f fps".format(f) }
+        val lencanaTeks: String
+        val lencanaWarna: Int
         if (pertahankan) {
-            lencana?.set("Asli · ${min(vW, vH)}p · ${"%.0f".format(fpsAsli)} fps", Tema.warnaSkor(90))
-            gauge?.set(r, "Sumber kompatibel dan cukup bersih. Pixora akan menyalin video asli tanpa encode ulang.")
+            val bpsAsli = Perencana.bpsSumber(sumberVideo())
+            lencanaTeks = (if (modePreview == ModePreview.HASIL) "Hasil · " else "Asli · ") + "${min(vW, vH)}p · ${fpsTeks(fpsAsli)}"
+            lencanaWarna = Tema.warnaSkor(90)
+            ringkasan?.set("Asli · tanpa encode ulang", Tema.sian, listOf(
+                KRingkasan.Stat("Resolusi", "${min(vW, vH)}p", "$vW x $vH"),
+                KRingkasan.Stat("Frame rate", fpsTeks(fpsAsli), "sama dengan asli"),
+                KRingkasan.Stat("Bitrate", if (bpsAsli > 0.0) "%.1f Mbps".format(bpsAsli / 1e6) else "tidak terbaca", "bitrate sumber"),
+                KRingkasan.Stat("Ukuran", if (ukuranSumberByte > 0L) "%.0f MB".format(ukuranSumberByte / 1048576.0) else "-", "file asli")
+            ), "Sumber kompatibel dan cukup bersih. Pixora akan menyalin video asli tanpa encode ulang.")
         } else {
             val awalP = min(vW, vH)
             val arahRes = if (r.resolusi != awalP) "${awalP}p → ${r.resolusi}p" else "${r.resolusi}p"
             val arahFps = if (abs(r.fps - fpsAsli) > 0.5f) "${"%.0f".format(fpsAsli)} → ${"%.0f".format(r.fps)} fps" else "${"%.0f".format(r.fps)} fps"
-            lencana?.set("$arahRes · $arahFps · ${r.tingkat.label}", Tema.warnaSkor(r.skor))
-            gauge?.set(r, Perencana.saran(r, m))
+            lencanaTeks = (if (modePreview == ModePreview.HASIL) "Hasil · " else "") + "$arahRes · $arahFps · ${r.tingkat.label}"
+            lencanaWarna = Tema.warnaSkor(r.skor)
+            ringkasan?.set(r.tingkat.label, Tema.warnaSkor(r.skor), listOf(
+                KRingkasan.Stat("Resolusi", "${r.resolusi}p", if (r.resolusi != awalP) "${r.lebar} x ${r.tinggi} · dari ${awalP}p" else "${r.lebar} x ${r.tinggi}"),
+                KRingkasan.Stat("Frame rate", "%.0f fps".format(r.fps), if (fpsAsli > 0f && abs(fpsAsli - r.fps) < 1f) "sama dengan asli" else "asli ${"%.0f".format(fpsAsli)} fps"),
+                KRingkasan.Stat("Bitrate", "%.1f Mbps".format(r.bitrate / 1e6), "%.3f bit/piksel".format(r.bpp)),
+                KRingkasan.Stat("Ukuran", "± %.0f MB".format(r.perkiraanMb), "perkiraan, tanpa batas")
+            ), Perencana.saran(r, m))
         }
+        lapBanding?.let { it.lencanaTeks = lencanaTeks; it.lencanaWarna = lencanaWarna; it.invalidate() }
         segarkanKetAsli()
         terapEfek()
     }
@@ -1692,87 +1760,237 @@ class MainActivity : Activity(), wa.Events {
         return "$isi\nKode: ${m.take(120)}"
     }
 
-    private fun siapkanPemutar() {
+    private fun siapkanPemutar(pasang: Boolean = true) {
+        val posisi = player?.currentPosition ?: 0L
+        val sedangMain = player?.let { it.playWhenReady && it.playbackState != Player.STATE_ENDED } == true
         player?.release()
         val r = rencana()
         val ef = efek(atur, r.kekuatan)
-        ef.split = 0.5f
+        ef.split = posisiBanding
         vEfek = ef
         val p = ExoPlayer.Builder(this).build()
         p.setMediaItem(MediaItem.fromUri(media!!))
         // Pratinjau memakai rantai efek yang sama dengan hasil supaya tampilannya sama.
         val db = DeblokEffect(kuatDeblok(atur))
         vDeblok = db
-        p.setVideoEffects(listOf<Effect>(db, SkalaEffect(r.resolusi, true), ef))
-        p.repeatMode = Player.REPEAT_MODE_ONE
+        val fx = ArrayList<Effect>()
+        // Frame rate pratinjau mengikuti pilihan di tab Video, jadi gerak di layar sama dengan hasil.
+        if (fpsAsli > 0f && fpsAsli > r.fps + 1f && fpsAktif() != Perencana.FPS_ASLI) fx.add(FrameDropEffect.createDefaultFrameDropEffect(r.fps))
+        fx.add(db); fx.add(SkalaEffect(r.resolusi, true)); fx.add(ef)
+        p.setVideoEffects(fx)
+        // Diputar sekali dari awal sampai akhir (tidak berulang). SeekParameters.EXACT memastikan frame dirender ulang
+        // tepat di posisi yang sama saat pengaturan diubah dalam keadaan jeda.
+        p.repeatMode = Player.REPEAT_MODE_OFF
+        p.setSeekParameters(SeekParameters.EXACT)
         p.volume = if (asliMute) 0f else volAsli / 100f
         p.prepare()
-        p.playWhenReady = false
+        if (posisi > 0L) p.seekTo(posisi)
+        p.playWhenReady = sedangMain
         player = p
+        if (pasang && layar == 4 && ::previewBox.isInitialized && modePreview == ModePreview.LIVE) pilihPreview(true)
     }
 
-    private fun buatPemutar(p: ExoPlayer): View {
-        val ef = vEfek!!
-        val box = FrameLayout(this).apply {
-            background = bulat(Color.parseColor("#0B1220"), 28)
-            outlineProvider = ViewOutlineProvider.BACKGROUND
-            clipToOutline = true
-        }
-        val tv = TextureView(this)
-        box.addView(tv, FrameLayout.LayoutParams(1, 1, Gravity.CENTER))
-        val pis = PemisahView(this, ef)
-        box.addView(pis, FrameLayout.LayoutParams(1, 1, Gravity.CENTER))
-        val sb = KSlider(this).apply { max = 1000 }
-        box.addView(sb, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply { setMargins(d(8), 0, d(8), d(6)) })
+    /** Menghitung kotak video (rasio sebenarnya, di tengah kartu) dan membagikannya ke lapisan kontrol dan semua tampilan video. */
+    private fun pasangUkuranVideo(box: FrameLayout, videos: List<View>, ov: KBandingVideo) {
         box.addOnLayoutChangeListener { _, l, t, r, b, _, _, _, _ ->
             val w = r - l; val h = b - t
-            if (w > 0 && h > 0 && vH > 0) {
-                val ar = vW.toFloat() / vH
-                var tw = w; var th = (w / ar).toInt()
-                if (th > h) { th = h; tw = (h * ar).toInt() }
-                for (v in listOf<View>(tv, pis)) {
+            if (w > 0 && h > 0 && vW > 0 && vH > 0) {
+                val rasio = vW.toFloat() / vH
+                var tw = w; var th = (w / rasio).toInt()
+                if (th > h) { th = h; tw = (h * rasio).toInt() }
+                for (v in videos) {
                     val lpv = v.layoutParams as FrameLayout.LayoutParams
                     if (lpv.width != tw || lpv.height != th) { lpv.width = tw; lpv.height = th; v.layoutParams = lpv }
                 }
+                val kiri = (w - tw) / 2f; val atas = (h - th) / 2f
+                ov.rectVideo.set(kiri, atas, kiri + tw, atas + th)
+                ov.invalidate()
             }
         }
+    }
+
+    private fun kotakVideo(): FrameLayout = FrameLayout(this).apply {
+        background = bulat(Color.parseColor("#0B1220"), 28)
+        outlineProvider = android.view.ViewOutlineProvider.BACKGROUND; clipToOutline = true
+    }
+
+    /** Pratinjau langsung: video asli dengan efek GPU. Kiri garis = sebelum, kanan = sesudah, tetap berjalan saat diputar. */
+    private fun buatPemutar(p: ExoPlayer): View {
+        val ef = vEfek!!
+        val box = kotakVideo()
+        val tv = TextureView(this)
+        box.addView(tv, FrameLayout.LayoutParams(1, 1, Gravity.CENTER))
+        val ov = KBandingVideo(this)
+        lapBanding = ov
+        box.addView(ov, FrameLayout.LayoutParams(-1, -1))
+        ov.p = posisiBanding; ef.split = ov.p
+        pasangUkuranVideo(box, listOf(tv), ov)
         p.setVideoTextureView(tv)
-        pis.memutar = p.isPlaying
-        pis.onTap = { if (p.isPlaying) p.pause() else p.play(); pis.memutar = p.isPlaying; pis.invalidate() }
-        pis.onGeser = { segarkanVideo() }
-        sb.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(s: SeekBar, pr: Int, user: Boolean) {
-                if (user) { val dur = p.duration; if (dur > 0) p.seekTo(dur * pr / 1000) }
-            }
-            override fun onStartTrackingTouch(s: SeekBar) {}
-            override fun onStopTrackingTouch(s: SeekBar) {}
-        })
-        tickVideo?.let { pewaktu.removeCallbacks(it) }
-        val r = object : Runnable {
+        ov.onTap = {
+            if (p.playbackState == Player.STATE_ENDED) { p.seekTo(0); p.play() }
+            else if (p.playWhenReady) p.pause() else p.play()
+            ov.memutar = p.playWhenReady && p.playbackState != Player.STATE_ENDED
+        }
+        // Garis digambar oleh lapisan kontrol (bukan shader), jadi garis dan gagang selalu di x yang sama.
+        ov.onGeser = { x -> posisiBanding = x; ef.split = x; segarkanVideo() }
+        ov.onCari = { f, _ -> val dur = p.duration; if (dur > 0) { p.seekTo((dur * f).toLong()); segarkanVideo() } }
+        val tik = object : Runnable {
             override fun run() {
-                if (!sb.isAttachedToWindow) return
-                val dur = p.duration
-                if (dur > 0 && !sb.isPressed) sb.progress = (p.currentPosition * 1000 / dur).toInt()
-                if (pis.memutar != p.isPlaying) { pis.memutar = p.isPlaying; pis.invalidate() }
-                pewaktu.postDelayed(this, 250)
+                if (player !== p || ov.parent == null) return
+                ov.setWaktu(p.currentPosition, max(0L, p.duration))
+                ov.memutar = p.playWhenReady && p.playbackState != Player.STATE_ENDED
+                pewaktu.postDelayed(this, 100)
             }
         }
-        tickVideo = r
-        pewaktu.postDelayed(r, 250)
+        tickVideo = tik
+        pewaktu.postDelayed(tik, 120)
         return box
+    }
+
+    /**
+     * Pratinjau hasil: video asli (kiri garis) dan hasil olahan (kanan garis) diputar berdampingan dari 0 sampai akhir.
+     * Pemutar hasil adalah pemandu; pemutar asli diselaraskan tiap 100 ms dan di-seek bila selisih lebih dari 160 ms.
+     */
+    private fun buatPembandingHasil(f: File): View {
+        lepasPemutarHasil()
+        val box = kotakVideo()
+        val tvA = TextureView(this)
+        val klip = KKlipKanan(this)
+        val tvB = TextureView(this)
+        klip.addView(tvB, FrameLayout.LayoutParams(-1, -1))
+        box.addView(tvA, FrameLayout.LayoutParams(1, 1, Gravity.CENTER))
+        box.addView(klip, FrameLayout.LayoutParams(1, 1, Gravity.CENTER))
+        val ov = KBandingVideo(this)
+        lapBanding = ov
+        box.addView(ov, FrameLayout.LayoutParams(-1, -1))
+        pasangUkuranVideo(box, listOf(tvA, klip), ov)
+        ov.p = posisiBanding
+        klip.addOnLayoutChangeListener { _, l, _, r, _, _, _, _, _ -> klip.bagianKiri = ov.p * (r - l) }
+
+        val pA = ExoPlayer.Builder(this).build()
+        pA.setMediaItem(MediaItem.fromUri(media!!)); pA.volume = 0f; pA.repeatMode = Player.REPEAT_MODE_OFF
+        pA.setVideoTextureView(tvA); pA.prepare(); pA.playWhenReady = false
+        val pB = ExoPlayer.Builder(this).build()
+        pB.setMediaItem(MediaItem.fromUri(Uri.fromFile(f))); pB.volume = 1f; pB.repeatMode = Player.REPEAT_MODE_OFF
+        pB.setVideoTextureView(tvB); pB.prepare(); pB.playWhenReady = false
+        pemutarAsli = pA; pemutarHasil = pB
+        var asliGagal = false
+        pA.addListener(object : Player.Listener {
+            override fun onPlayerError(error: PlaybackException) {
+                asliGagal = true
+                runOnUiThread { tvA.visibility = View.INVISIBLE; note("Video asli tidak bisa diputar berdampingan di HP ini, jadi hanya hasil yang ditampilkan.") }
+            }
+        })
+        pB.addListener(object : Player.Listener {
+            override fun onPlayerError(error: PlaybackException) { runOnUiThread { note("Hasil tidak bisa diputar di HP ini: ${error.message}") } }
+        })
+
+        ov.onTap = {
+            if (pB.playbackState == Player.STATE_ENDED) { pB.seekTo(0); pA.seekTo(0); pB.play(); if (!asliGagal) pA.play() }
+            else if (pB.playWhenReady) { pB.pause(); pA.pause() }
+            else { pB.play(); if (!asliGagal) pA.play() }
+        }
+        ov.onGeser = { x -> posisiBanding = x; klip.bagianKiri = x * klip.width }
+        ov.onCari = { fr, _ -> val dur = pB.duration; if (dur > 0) { val t = (dur * fr).toLong(); pB.seekTo(t); if (!asliGagal) pA.seekTo(t) } }
+        val tik = object : Runnable {
+            override fun run() {
+                if (pemutarHasil !== pB || ov.parent == null) return
+                val posB = pB.currentPosition
+                val usai = pB.playbackState == Player.STATE_ENDED
+                val main = pB.playWhenReady && !usai
+                if (!asliGagal) {
+                    val selisih = abs(pA.currentPosition - posB)
+                    if (main && pB.playbackState == Player.STATE_READY) {
+                        if (!pA.playWhenReady) pA.play()
+                        if (selisih > 160) pA.seekTo(posB)
+                    } else {
+                        if (pA.playWhenReady) pA.pause()
+                        if (!usai && selisih > 80) pA.seekTo(posB)
+                    }
+                }
+                ov.setWaktu(posB, max(0L, pB.duration))
+                ov.memutar = main
+                pewaktu.postDelayed(this, 100)
+            }
+        }
+        tickVideo = tik
+        pewaktu.postDelayed(tik, 120)
+        return box
+    }
+
+    private fun lepasPemutarHasil() {
+        pemutarAsli?.release(); pemutarAsli = null
+        pemutarHasil?.release(); pemutarHasil = null
+    }
+
+    /** Memutar dari detik 0 sampai akhir, memakai pengaturan Alat dan Video yang sedang aktif. */
+    private fun pratinjauPenuh() {
+        if (!isVideo) return
+        if (sibuk) { note("Tunggu, video masih diproses."); return }
+        if (modePreview == ModePreview.HASIL) {
+            val b = pemutarHasil ?: return
+            pemutarAsli?.seekTo(0); b.seekTo(0); pemutarAsli?.play(); b.play()
+        } else {
+            if (modePreview != ModePreview.LIVE) pilihPreview(true)
+            player?.let { it.seekTo(0); it.play() }
+        }
+        note("Memutar dari awal sampai akhir. Geser garis untuk membandingkan sebelum dan sesudah.")
+    }
+
+    // ---------- kartu proses ----------
+    /** [segar] = false pada percobaan ulang encoder: pesan tahap sebelumnya (mis. "Encoder utama gagal...") dipertahankan. */
+    private fun tampilkanProses(judul: String, tanpaPersen: Boolean, segar: Boolean = true) {
+        if (layar != 4 || !::previewBox.isInitialized) return
+        waktuMulaiProses = android.os.SystemClock.elapsedRealtime()
+        persenProses = 0
+        if (segar) tahapKustom = null
+        val v = prosesView ?: KProses(this).also { prosesView = it }
+        v.judul = judul
+        v.onBatal = { batalkanProsesDariUi() }
+        (v.parent as? android.view.ViewGroup)?.removeView(v)
+        previewBox.addView(v, FrameLayout.LayoutParams(-1, -1))
+        v.perbarui(if (tanpaPersen) -1 else 0, tahapKustom ?: if (tanpaPersen) "Mempertahankan file asli..." else tahapDefault(0), "")
+    }
+
+    private fun tahapDefault(persen: Int): String = FormatProses.tahap(persen, atur != Atur(0, 0, 0, 0, 0))
+
+    private fun perbaruiProses(persen: Int) {
+        val v = prosesView ?: return
+        if (v.parent == null) return
+        if (persen > 0 && persen != persenProses) tahapKustom = null
+        persenProses = persen
+        val lalu = android.os.SystemClock.elapsedRealtime() - waktuMulaiProses
+        v.perbarui(persen, tahapKustom ?: tahapDefault(persen), FormatProses.sisa(lalu, persen))
+    }
+
+    private fun sembunyikanProses() { prosesView?.let { (it.parent as? android.view.ViewGroup)?.removeView(it) } }
+
+    /** Mengembalikan pratinjau setelah proses berakhir tanpa hasil (gagal atau dibatalkan). */
+    private fun pulihkanPreview() {
+        if (layar != 4 || !isVideo || sibuk) return
+        if (out == null) siapkanPemutar(pasang = false)
+        pilihPreview(true)
+    }
+
+    private fun batalkanProsesDariUi() {
+        if (!sibuk) return
+        batalEkspor()
+        sembunyikanProses()
+        pulihkanPreview()
+        note("Proses dibatalkan. Atur ulang bila perlu, lalu tekan Kirim ke Status.")
     }
 
     private fun dariKejernihan(v: Int) = Atur(25 + v * 70 / 100, v * 70 / 100, 15 + v * 25 / 100, v * 28 / 100, v * 25 / 100)
 
     private fun tabAlat(col: LinearLayout) {
-        if (isVideo) {
-            text("Otomatis menjaga sumber bila kualitasnya sudah baik. Untuk video yang buram atau berkotak, pilih Jernih atau sesuaikan alat secara manual.", 12f, redup, col).gravity = Gravity.START
-        }
-        barisPreset = chips(listOf("Otomatis", "Jernih", "Potret", "Teks", "Malam"), presetIdx, col) { i ->
+        bagian(col, "Gaya")
+        barisPreset = chips(listOf("Otomatis", "Jernih", "Potret", "Teks", "Malam"), presetIdx, col, bungkus = true) { i ->
             presetIdx = i
             setAtur(if (i == 0) autoAtur else preset[i - 1])
             if (!isVideo) refreshPreview()
         }
+        if (isVideo) petunjuk("Otomatis menjaga video yang sudah bagus. Pilih Jernih bila video buram atau berkotak.", col)
+        bagian(col, "Penyesuaian")
         val stop = { if (!isVideo) refreshPreview() }
         sbKej = slider(col, "Kejernihan", ((atur.tajam - 25) * 100 / 70).coerceIn(0, 100), onVal = { v ->
             val a = dariKejernihan(v)
@@ -1782,6 +2000,7 @@ class MainActivity : Activity(), wa.Events {
             if (sbKej?.isPressed == true) lepasPreset()
             if (isVideo) sinkronEfek()
         }, onStop = stop)
+        bagian(col, "Atur manual")
         sbs[0] = slider(col, "Pertajam", atur.tajam, onVal = { if (atur.tajam != it) { lepasPreset(); ubah(atur.copy(tajam = it)) } }, onStop = stop)
         sbs[1] = slider(col, "Detail halus", atur.detail, onVal = { if (atur.detail != it) { lepasPreset(); ubah(atur.copy(detail = it)) } }, onStop = stop)
         sbs[2] = slider(col, "Kurangi noise", atur.noise, onVal = { if (atur.noise != it) { lepasPreset(); ubah(atur.copy(noise = it)) } }, onStop = stop)
@@ -1797,21 +2016,19 @@ class MainActivity : Activity(), wa.Events {
 
     private fun tabHasil(col: LinearLayout) {
         if (isVideo) {
-            text("Kualitas asli", 14f, gelap, col).gravity = Gravity.START
+            // Ringkasan hasil tanpa cincin skor: pil kualitas dan empat angka yang paling menentukan.
+            val rk = KRingkasan(this)
+            ringkasan = rk
+            col.addView(rk, lp(-1, -2).apply { topMargin = d(10) })
+            bagian(col, "Kualitas asli")
             val ka = text("", 12.5f, redup, col)
             ka.gravity = Gravity.START
             ketAsli = ka
             button("Pertahankan kualitas asli", false, col, 0f, Ikon.VIDEO) { terapkanKualitasAsli() }
-            text("Pixora tidak mengompres ulang saat mengunggah. Pemrosesan di sisi WhatsApp berada di luar kendali Pixora.", 11.5f, Tema.teks3, col).gravity = Gravity.START
-            val g = KGauge(this)
-            gauge = g
-            col.addView(g, lp(-1, -2).apply { topMargin = d(6); bottomMargin = d(4) })
-            text("Suara asli video", 14f, gelap, col).gravity = Gravity.START
-            chips(listOf("Nyala", "Mati"), if (asliMute) 1 else 0, col) { asliMute = it == 1; usang(); player?.volume = if (asliMute) 0f else volAsli / 100f; segarkanKualitas() }
-            slider(col, "Volume suara asli", volAsli, onVal = { volAsli = it; usang(); if (!asliMute) player?.volume = it / 100f })
+            petunjuk("Pixora tidak mengompres ulang saat mengunggah. Pemrosesan di sisi WhatsApp berada di luar kendali Pixora.", col)
         }
-        text("Resolusi hasil", 14f, gelap, col).gravity = Gravity.START
-        val ket = text("", 13f, redup, col)
+        bagian(col, "Resolusi")
+        val ket = text("", 12.5f, redup, col)
         ket.gravity = Gravity.START
         fun ukuran() {
             if (isVideo) {
@@ -1825,12 +2042,12 @@ class MainActivity : Activity(), wa.Events {
             }
         }
         chips(if (isVideo) listOf("Otomatis", "720p", "1080p", "1440p", "4K", "Asli") else listOf("Asli", "2x", "4x"),
-            if (isVideo) when (resIdx) { Perencana.RES_ASLI -> 5; Perencana.RES_2160 -> 4; Perencana.RES_1440 -> 3; else -> resIdx.coerceIn(0, 2) } else resIdx.coerceIn(0, 2), col) {
+            if (isVideo) when (resIdx) { Perencana.RES_ASLI -> 5; Perencana.RES_2160 -> 4; Perencana.RES_1440 -> 3; else -> resIdx.coerceIn(0, 2) } else resIdx.coerceIn(0, 2), col, bungkus = true) {
             resIdx = if (isVideo) when (it) { 3 -> Perencana.RES_1440; 4 -> Perencana.RES_2160; 5 -> Perencana.RES_ASLI; else -> it } else it; usang(); ukuran()
             if (isVideo && !sibuk) siapkanPemutar()
         }
         if (!isVideo) {
-            text("Mode penjernih", 14f, gelap, col).gravity = Gravity.START
+            bagian(col, "Mode penjernih")
             val tipAi = text("", 12f, redup, col)
             tipAi.gravity = Gravity.START
             fun tipA() {
@@ -1841,24 +2058,25 @@ class MainActivity : Activity(), wa.Events {
                 }
             }
             tipA()
-            chips(listOf("Otomatis", "Klasik", "AI"), aiIdx, col) { aiIdx = it; usang(); tipA() }
+            chips(listOf("Otomatis", "Klasik", "AI"), aiIdx, col, bungkus = true) { aiIdx = it; usang(); tipA() }
         }
         if (isVideo) {
-            text("Frame rate hasil", 14f, gelap, col).gravity = Gravity.START
+            bagian(col, "Frame rate")
             val tipFps = text("", 12f, redup, col)
             tipFps.gravity = Gravity.START
             fun tipF() {
                 val asli = if (fpsAsli > 0f) "${"%.0f".format(fpsAsli)} fps" else "tidak terbaca"
                 tipFps.text = when (fpsIdx) {
-                    0 -> "Otomatis: pertahankan gerakan sumber sampai 120 fps; resolusi diturunkan lebih dahulu bila bitrate terbatas, lalu fps turun bertahap (120, 60, 30). Video asli: $asli."
+                    0 -> "Otomatis: gerakan sumber dipertahankan sampai 120 fps. Bila bitrate terbatas, resolusi diturunkan lebih dahulu, baru fps (120, 60, 30). Video asli: $asli."
                     1 -> "Memakai fps sumber ($asli) tanpa batas otomatis. File bisa lebih besar dan bitrate per frame bisa menipis."
                     else -> "30 fps. Pilihan untuk mengutamakan detail pada bitrate terbatas. Video asli: $asli."
                 }
             }
             tipF()
-            chips(listOf("Otomatis", "Asli", "30 fps"), fpsIdx, col) { fpsIdx = it; usang(); ukuran(); tipF(); if (!sibuk) siapkanPemutar() }
-            text("Tanpa batas ukuran file. Hasil tidak pernah lebih rendah dari bitrate video asli.", 13f, gelap, col).gravity = Gravity.START
-            text("Mode kompres", 14f, gelap, col).gravity = Gravity.START
+            chips(listOf("Otomatis", "Asli", "30 fps"), fpsIdx, col, bungkus = true) { fpsIdx = it; usang(); ukuran(); tipF(); if (!sibuk) siapkanPemutar() }
+            bagian(col, "Ukuran dan bitrate")
+            petunjuk("Tanpa batas ukuran file. Hasil tidak pernah lebih rendah dari bitrate video asli.", col)
+            bagian(col, "Mode kompres")
             val tipMaks = text("", 12f, redup, col)
             tipMaks.gravity = Gravity.START
             fun tipM() {
@@ -1866,33 +2084,15 @@ class MainActivity : Activity(), wa.Events {
                 else "Standar: bila encoder gagal, resolusi dan fps diturunkan bertahap supaya proses selalu selesai."
             }
             tipM()
-            chips(listOf("Standar", "Maksimal"), if (maksimal) 1 else 0, col) { maksimal = it == 1; usang(); ukuran(); tipM(); if (!sibuk) siapkanPemutar() }
+            chips(listOf("Standar", "Maksimal"), if (maksimal) 1 else 0, col, bungkus = true) { maksimal = it == 1; usang(); ukuran(); tipM(); if (!sibuk) siapkanPemutar() }
+            bagian(col, "Suara asli")
+            chips(listOf("Nyala", "Mati"), if (asliMute) 1 else 0, col, bungkus = true) { asliMute = it == 1; usang(); player?.volume = if (asliMute) 0f else volAsli / 100f; segarkanKualitas() }
+            slider(col, "Volume", volAsli, onVal = { volAsli = it; usang(); if (!asliMute) player?.volume = it / 100f })
         }
         ukuran()
-        if (isVideo) {
-            slider(col, "Posisi frame", min(100, (tPos * 100 / max(durUs, 1L)).toInt()),
-                fmt = { "%.1f dtk".format(durUs / 1e6 * it / 100) }, onVal = {}, onStop = {})
-                .setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                    override fun onProgressChanged(s: SeekBar, p: Int, u: Boolean) {}
-                    override fun onStartTrackingTouch(s: SeekBar) {}
-                    override fun onStopTrackingTouch(s: SeekBar) {
-                        tPos = durUs * s.progress / 100
-                        val u = media!!
-                        thread { frameAt(u, tPos)?.let { f -> videoFrame = f; runOnUiThread { cmp?.set(f, null) } } }
-                    }
-                })
-            val sb = slider(col, "Periksa hasil", 0, fmt = { "$it%" }, onVal = {}, onStop = {})
-            sb.isEnabled = cmpFile != null
-            sb.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(s: SeekBar, p: Int, u: Boolean) {}
-                override fun onStartTrackingTouch(s: SeekBar) {}
-                override fun onStopTrackingTouch(s: SeekBar) { bandingkan(s.progress) }
-            })
-            cmpBar = sb
-            button("Pratinjau 3 detik", false, col, 0f, Ikon.MAIN) { exportVideo(tPos, 3000, true) }
-        }
+        bagian(col, "Simpan")
         button("Simpan ke galeri", false, col, 0f, Ikon.GALERI) { simpanKeGaleri() }
-        button("Reset zoom", false, col) { cmp?.reset() }
+        if (!isVideo) button("Reset zoom", false, col) { cmp?.reset() }
     }
 
     private fun kirimDialog() {
@@ -2110,7 +2310,8 @@ class MainActivity : Activity(), wa.Events {
         mulaiProses()
         // Pemutar dilepas dulu: decoder dan GPU yang dipakai berbarengan membuat proses macet.
         player?.release(); player = null; vEfek = null; vDeblok = null
-        if (layar == 4 && tab == 0) tampilTab()
+        lepasPemutarHasil()
+        if (layar == 4) { pilihPreview(true); tampilkanProses("Menjernihkan video", false, segar = tahapCadangan == 0 && ulang == 0) }
         val versiAwal = versi
         val mbBatas = 0
         // Pratinjau 3 detik memakai rencana video penuh: bila memakai anggaran 3 detik, bitrate-nya
@@ -2129,7 +2330,7 @@ class MainActivity : Activity(), wa.Events {
         // Saat preview digeser tepat ke ujung video, helper mengambil segmen terakhir yang utuh.
         val rentangKlip = RentangKlip.hitung(startUs, lenMs, durUs)
         if (rentangKlip == null) {
-            sibuk = false; layarNyala(false); hentiProses()
+            sibuk = false; layarNyala(false); hentiProses(); sembunyikanProses(); pulihkanPreview()
             note("Rentang video tidak valid. Geser posisi pratinjau sedikit ke kiri lalu coba lagi.")
             return
         }
@@ -2208,8 +2409,9 @@ class MainActivity : Activity(), wa.Events {
             jalan = false; sibuk = false; trafo = null; layarNyala(false)
             aurora?.jeda(false); pbExport?.visibility = View.GONE
             hentiProses()
+            sembunyikanProses()
             if (!terlihat) kabari("Proses video selesai. Ketuk untuk membuka.", 0, false)
-            if (layar == 4) { siapkanPemutar(); tampilTab(); if (!terlihat) player?.pause() }
+            if (layar == 4) { if (out == null) siapkanPemutar(pasang = false); pilihPreview(true); tampilTab(); if (!terlihat) player?.pause() }
         }
         fun cobaProfilBerikutnya(detail: String) {
             val tahapBerikut = tahapCadangan + 1
@@ -2254,6 +2456,7 @@ class MainActivity : Activity(), wa.Events {
         // Bila sumber sudah MP4/H.264 yang cukup bersih dan semua pengaturan masih netral,
         // salin byte aslinya. Ini menghindari generasi kompresi baru yang tidak diperlukan.
         if (!pratinjau && (salinDarurat || (!paksaEncode && bolehPertahankanSumber(startUs, lenMs, mbBatas)))) {
+            tampilkanProses(if (salinDarurat) "Mengirim video asli" else "Menyalin video asli", true)
             note(if (salinDarurat) "Mengirim video asli apa adanya tanpa encode ulang..." else "Video sumber sudah bagus. Mempertahankan file asli tanpa encode ulang...")
             thread {
                 var hasil: Periksa.Hasil? = null
@@ -2296,7 +2499,7 @@ class MainActivity : Activity(), wa.Events {
                         out = f; cmpFile = f; cmpOffsetUs = 0L; cmpDurUs = min(60_000_000L, durUs)
                         beres()
                         cmpBar?.apply { isEnabled = true; progress = 0 }
-                        bandingkan(0)
+                        if (modePreview != ModePreview.HASIL) pilihPreview(true)
                         note((if (salinDarurat) "Encoder HP ini tidak sanggup mengompres tanpa menurunkan fps atau resolusi, jadi video asli dikirim apa adanya. " else "") + "Video asli dipertahankan: ${rp.ringkas}. Tidak ada encode ulang." +
                             if (rp.peringatan.isNotEmpty()) " Catatan: ${rp.peringatan.joinToString("; ")}." else "")
                         if (riwayatEncoder.isNotEmpty()) {
@@ -2382,7 +2585,7 @@ class MainActivity : Activity(), wa.Events {
                                     info.setOnClickListener(null); info.isClickable = false; info.isFocusable = false
                                     out = f; cmpFile = f; cmpOffsetUs = 0; cmpDurUs = min(60_000_000L, durUs)
                                     cmpBar?.apply { isEnabled = true; progress = 0 }
-                                    bandingkan(0)
+                                    if (modePreview != ModePreview.HASIL) pilihPreview(true)
                                     val bpsAsli = Perencana.bpsSumber(sumberVideo())
                                     val bpsHasil = if (rp.durasiMs > 0L) f.length() * 8.0 / (rp.durasiMs / 1000.0) else 0.0
                                     val banding = if (bpsAsli > 0.0 && bpsHasil > 0.0) {
@@ -2429,6 +2632,7 @@ class MainActivity : Activity(), wa.Events {
         } catch (e: Throwable) {
             val detailGalat = rincianGalatEkspor(e)
             runCatching { f.delete() }
+            // Tidak memulihkan pratinjau di sini: percobaan berikutnya langsung memakai GPU dan decoder lagi, dan beres() memulihkannya bila semua profil habis.
             sibuk = false; layarNyala(false); aurora?.jeda(false); hentiProses()
             if (tahapCadangan < 4) cobaProfilBerikutnya(detailGalat)
             else {
@@ -2471,7 +2675,7 @@ class MainActivity : Activity(), wa.Events {
                 if (!jalan || trafo !== t) return
                 val st = t.getProgress(ph)
                 val persen = if (st == Transformer.PROGRESS_STATE_AVAILABLE) ph.progress else 0
-                if (st == Transformer.PROGRESS_STATE_AVAILABLE) { note("Memproses video $persen%"); pbExport?.let { it.visibility = View.VISIBLE; it.set(persen) } }
+                if (st == Transformer.PROGRESS_STATE_AVAILABLE) perbaruiProses(persen)
                 if (prosesAktif && !jejak.startsWith("$persen:")) kabari("Menjernihkan video $persen%", persen, true)
                 val kini = android.os.SystemClock.elapsedRealtime()
                 val baru = "$persen:${f.length()}"
@@ -2745,6 +2949,8 @@ class MainActivity : Activity(), wa.Events {
 
     override fun note(s: String) = runOnUiThread {
         if (!::info.isInitialized) return@runOnUiThread
+        // Selama proses, pesan tahap (encoder cadangan, pemeriksaan hasil) tampil di kartu proses.
+        if (sibuk && prosesView?.parent != null && s.isNotBlank()) { tahapKustom = s; perbaruiProses(persenProses) }
         val adaDetail = detailEksporTerakhir != null
         info.text = if (adaDetail) "$s\nKetuk pesan ini untuk detail teknis." else s
         info.setTextColor(redup)

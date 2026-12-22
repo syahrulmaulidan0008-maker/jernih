@@ -237,7 +237,6 @@ void main() {
   float dy = uTexel.y;
   vec3 c = tex(p);
   if (uSplit >= 0.0) {
-    if (abs(p.x - uSplit) < dx * 1.5) { gl_FragColor = vec4(1.0, 1.0, 1.0, 1.0); return; }
     if (p.x < uSplit) { gl_FragColor = vec4(c, 1.0); return; }
   }
   vec3 n  = tex(p + vec2(0.0, -dy));

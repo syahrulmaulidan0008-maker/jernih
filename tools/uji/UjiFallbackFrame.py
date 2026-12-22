@@ -91,6 +91,16 @@ assert "private fun buramHalus" in kanvas, "sisi sebelum hero harus blur halus, 
 assert "class KNavBar" in kanvas and "fun pilih(i: Int, animasi: Boolean" in kanvas, "bilah navigasi harus bisa meluncur"
 assert "private fun pudarkanLayarLama" in main and "private fun tampilNav" in main, "navigasi harus persisten dengan transisi halus"
 assert "AlertDialog.Builder" not in main, "dialog harus memakai PixDialog"
+# Editor video: pratinjau penuh dan pembanding yang tersinkron saat diputar.
+jernih = (root / "app/src/main/java/id/jernih/JernihEffect.kt").read_text(encoding="utf-8")
+assert "class KBandingVideo" in kanvas and "class KKlipKanan" in kanvas and "class KProses" in kanvas and "class KRingkasan" in kanvas, "komponen editor video harus ada"
+assert "private fun buatPembandingHasil" in main and "private fun pratinjauPenuh" in main, "hasil harus bisa diputar berdampingan dari awal sampai akhir"
+assert "exportVideo(0, 3000, true)" not in main, "pratinjau tidak boleh dibatasi 3 detik"
+assert "KGauge" not in kanvas and "KGauge" not in main and "KLencana" not in main, "cincin skor sudah dihapus"
+assert "abs(p.x - uSplit)" not in jernih, "garis pembanding digambar lapisan kontrol, bukan shader (agar garis dan gagang tidak selisih)"
+assert "private fun tampilkanProses" in main and "FormatProses.sisa" in main, "kartu proses harus ada"
+assert "setSeekParameters(SeekParameters.EXACT)" in main, "pratinjau jeda harus dirender ulang tepat di posisi"
+assert "bungkus: Boolean" in kanvas, "chip harus bisa membungkus baris supaya tidak terpotong"
 print("PASS: encoder strategy, codec diagnostics, clip bounds, UI palette, and fallback shader regression")
 
 # Pembaruan di dalam aplikasi, ikon kontak, dan layar Tentang.
