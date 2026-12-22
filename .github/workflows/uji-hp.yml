@@ -37,4 +37,4 @@ jobs:
           target: google_apis
           arch: x86_64
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
-          script: gradle :app:connectedDebugAndroidTest > uji.log 2>&1 || (grep -E "Test|Error|error:|e:|wrong|FAIL" uji.log | grep -v "^\s*at " | head -9 | cut -c1-900 | while read -r b; do echo "::error::$b"; done; exit 1)
+          script: gradle :app:connectedDebugAndroidTest > uji.log 2>&1 || (grep -E "^e: |wrong|AssertionError|Exception|FAILED|Tests on|INSTALL|Caused by" uji.log | head -40 | cut -c1-400 | tr "\n" "~" | sed "s/~/%0A/g" | sed "s/^/::error::/"; echo; exit 1)
