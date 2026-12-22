@@ -101,6 +101,11 @@ assert "abs(p.x - uSplit)" not in jernih, "garis pembanding digambar lapisan kon
 assert "private fun tampilkanProses" in main and "FormatProses.sisa" in main, "kartu proses harus ada"
 assert "setSeekParameters(SeekParameters.EXACT)" in main, "pratinjau jeda harus dirender ulang tepat di posisi"
 assert "bungkus: Boolean" in kanvas, "chip harus bisa membungkus baris supaya tidak terpotong"
+# Logika editor yang teruji unit harus dipakai oleh View dan pemutar (bukan disalin inline yang bisa melenceng).
+logika = (root / "app/src/main/java/id/jernih/LogikaEditor.kt").read_text(encoding="utf-8")
+assert "fun sinkronkan" in logika and "fun zona" in logika and "fun kotakVideo" in logika and "fun susunChip" in logika, "logika editor harus lengkap"
+assert "LogikaEditor.sinkronkan(" in main and "LogikaEditor.kotakVideo(" in main, "pemutar harus memakai logika sinkron dan kotak video yang teruji"
+assert "LogikaEditor.zona(" in kanvas and "LogikaEditor.susunChip(" in kanvas and "LogikaEditor.posisiGaris(" in kanvas, "View harus memakai logika sentuh dan tata chip yang teruji"
 print("PASS: encoder strategy, codec diagnostics, clip bounds, UI palette, and fallback shader regression")
 
 # Pembaruan di dalam aplikasi, ikon kontak, dan layar Tentang.

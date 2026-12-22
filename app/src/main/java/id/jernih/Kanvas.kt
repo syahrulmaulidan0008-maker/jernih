@@ -366,13 +366,10 @@ class KChips(ctx: Context, private val label: List<String>, pilih: Int, private 
     private var tinggiTotal = tinggiChip
 
     private fun susun(lebarMaks: Float) {
-        var x = context.dp(2f); var y = 0f
-        for (i in label.indices) {
-            lebar[i] = huruf.measureText(label[i]) + 2 * padX
-            if (bungkus && x > context.dp(2f) && x + lebar[i] > lebarMaks - context.dp(2f)) { x = context.dp(2f); y += tinggiChip }
-            kiri[i] = x; baris[i] = y; x += lebar[i] + celah
-        }
-        tinggiTotal = y + tinggiChip
+        for (i in label.indices) lebar[i] = huruf.measureText(label[i]) + 2 * padX
+        val tata = LogikaEditor.susunChip(lebar, lebarMaks, celah, tinggiChip, bungkus, context.dp(2f))
+        for (i in label.indices) { kiri[i] = tata.kiri[i]; baris[i] = tata.baris[i] }
+        tinggiTotal = tata.tinggiTotal
         if (terpilih >= 0 && !anim.isRunning) { px = kiri[terpilih]; py = baris[terpilih]; pw = lebar[terpilih] }
     }
 
@@ -678,17 +675,16 @@ class KBandingVideo(ctx: Context) : View(ctx) {
         }
     }
 
-    private fun frac(x: Float): Float = ((x - context.dp(16f)) / max(1f, width - context.dp(32f))).coerceIn(0f, 1f)
+    private fun frac(x: Float): Float = LogikaEditor.pecahanSeek(x, width.toFloat(), context.dp(16f))
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 awalX = e.x; awalY = e.y
-                val dekatGaris = adaVideo() && abs(e.x - xGaris()) < context.dp(34f) && e.y >= rectVideo.top && e.y < stripSeek()
-                mode = when {
-                    durMs > 0 && e.y >= stripSeek() -> 2
-                    dekatGaris -> 1
-                    else -> 0
+                mode = when (LogikaEditor.zona(e.x, e.y, xGaris(), rectVideo.top, stripSeek(), adaVideo(), durMs > 0, context.dp(34f))) {
+                    LogikaEditor.Zona.SEEK -> 2
+                    LogikaEditor.Zona.GARIS -> 1
+                    LogikaEditor.Zona.PUTAR -> 0
                 }
                 if (mode != 0) parent?.requestDisallowInterceptTouchEvent(true)
                 if (mode == 2) onCari(frac(e.x), false)
@@ -696,7 +692,7 @@ class KBandingVideo(ctx: Context) : View(ctx) {
             }
             MotionEvent.ACTION_MOVE -> {
                 when (mode) {
-                    1 -> if (adaVideo()) { p = (e.x - rectVideo.left) / rectVideo.width(); onGeser(p) }
+                    1 -> if (adaVideo()) { p = LogikaEditor.posisiGaris(e.x, rectVideo.left, rectVideo.width()); onGeser(p) }
                     2 -> onCari(frac(e.x), false)
                 }
                 return true

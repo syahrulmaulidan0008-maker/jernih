@@ -1807,9 +1807,7 @@ class MainActivity : Activity(), wa.Events {
         box.addOnLayoutChangeListener { _, l, t, r, b, _, _, _, _ ->
             val w = r - l; val h = b - t
             if (w > 0 && h > 0 && vW > 0 && vH > 0) {
-                val rasio = vW.toFloat() / vH
-                var tw = w; var th = (w / rasio).toInt()
-                if (th > h) { th = h; tw = (h * rasio).toInt() }
+                val (tw, th) = LogikaEditor.kotakVideo(w, h, vW, vH)
                 for (v in videos) {
                     val lpv = v.layoutParams as FrameLayout.LayoutParams
                     if (lpv.width != tw || lpv.height != th) { lpv.width = tw; lpv.height = th; v.layoutParams = lpv }
@@ -1911,14 +1909,10 @@ class MainActivity : Activity(), wa.Events {
                 val usai = pB.playbackState == Player.STATE_ENDED
                 val main = pB.playWhenReady && !usai
                 if (!asliGagal) {
-                    val selisih = abs(pA.currentPosition - posB)
-                    if (main && pB.playbackState == Player.STATE_READY) {
-                        if (!pA.playWhenReady) pA.play()
-                        if (selisih > 160) pA.seekTo(posB)
-                    } else {
-                        if (pA.playWhenReady) pA.pause()
-                        if (!usai && selisih > 80) pA.seekTo(posB)
-                    }
+                    val k = LogikaEditor.sinkronkan(pA.currentPosition, posB, pB.playWhenReady, pB.playbackState == Player.STATE_READY, usai, pA.playWhenReady)
+                    if (k.mainkan) pA.play()
+                    if (k.jeda) pA.pause()
+                    if (k.seekKe >= 0L) pA.seekTo(k.seekKe)
                 }
                 ov.setWaktu(posB, max(0L, pB.duration))
                 ov.memutar = main
