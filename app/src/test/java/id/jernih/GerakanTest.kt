@@ -59,7 +59,7 @@ class GerakanTest {
     }
 
     @Test
-    fun tanpaGerakVektorNolDanBobotSetengah() {
+    fun tanpaGerakVektorNolDanBobotPenuh() {
         val w = 64
         val h = 48
         val a = tekstur(w, h, 3)
@@ -67,7 +67,7 @@ class GerakanTest {
         for (i in m.vx.indices) {
             assertEquals(0f, m.vx[i], 0.15f)
             assertEquals(0f, m.vy[i], 0.15f)
-            assertEquals(0.5f, m.bobot[i], 0.01f)
+            assertEquals(1f, m.bobot[i], 0.01f)
         }
     }
 
@@ -104,5 +104,39 @@ class GerakanTest {
         assertEquals((w + 7) / 8, m.kolom)
         assertEquals((h + 7) / 8, m.baris)
         assertEquals(m.kolom * m.baris, m.vx.size)
+    }
+
+    @Test
+    fun menemukanGeseranCepatDalamJangkauan() {
+        val w = 160
+        val h = 96
+        val a = tekstur(w, h, 21)
+        val m = Gerakan.perkirakan(a, geser(a, w, h, 14, -9), w, h)
+        assertEquals(14f, median(dalam(m) { m.vx[it] }), 0.6f)
+        assertEquals(-9f, median(dalam(m) { m.vy[it] }), 0.6f)
+    }
+
+    @Test
+    fun bobotPenuhSelamaGerakTerkompensasiTidakLebihBuruk() {
+        val w = 96
+        val h = 72
+        val a = tekstur(w, h, 9)
+        val m = Gerakan.perkirakan(a, geser(a, w, h, 5, 3), w, h)
+        assertTrue(median(dalam(m) { m.bobot[it] }) >= 0.99f)
+    }
+
+    @Test
+    fun statistikMelaporkanGerakDanKompensasi() {
+        val w = 96
+        val h = 72
+        val a = tekstur(w, h, 13)
+        val m = Gerakan.perkirakan(a, geser(a, w, h, 6, 0), w, h)
+        val s = Gerakan.statistik(m, 4)
+        assertTrue("rata=${s.rataPikselPenuh}", s.rataPikselPenuh in 16f..32f)
+        assertTrue(s.blokBergerak > 0.6f)
+        assertTrue(s.terkompensasi > 0.8f)
+        val diam = Gerakan.statistik(Gerakan.perkirakan(a, a.copyOf(), w, h), 4)
+        assertTrue(diam.rataPikselPenuh < 0.5f)
+        assertEquals(1f, diam.terkompensasi, 1e-4f)
     }
 }

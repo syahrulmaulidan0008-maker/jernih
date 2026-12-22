@@ -19,6 +19,7 @@
     <service android:name=".KoneksiService" android:exported="false" android:foregroundServiceType="dataSync"/>
     <service android:name=".ProsesService" android:exported="false" android:foregroundServiceType="dataSync"/>
     <service android:name=".KirimService" android:exported="false" android:foregroundServiceType="dataSync"/>
+    <service android:name=".FpsService" android:exported="false" android:foregroundServiceType="dataSync"/>
     <provider
       android:name="androidx.core.content.FileProvider"
       android:authorities="${applicationId}.fileprovider"

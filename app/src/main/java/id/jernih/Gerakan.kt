@@ -15,10 +15,10 @@ import kotlin.math.roundToInt
 object Gerakan {
     const val BLOK = 8
     const val MARGIN = 2
-    const val JANGKAU = 12
+    const val JANGKAU = 16
 
     /** Vektor dikemas ke 8-bit pada rentang -RENTANG..+RENTANG piksel citra kecil. */
-    const val RENTANG = 13f
+    const val RENTANG = 17f
 
     private const val MARJ = 0.015f
     private const val LAMBDA = 6f
@@ -90,7 +90,7 @@ object Gerakan {
         val vy = FloatArray(n)
         val kandX = IntArray(4)
         val kandY = IntArray(4)
-        val langkah = intArrayOf(4, 2, 1, 1)
+        val langkah = intArrayOf(8, 4, 2, 1, 1)
 
         for (by in 0 until bar) for (bx in 0 until kol) {
             val i = by * kol + bx
@@ -141,7 +141,7 @@ object Gerakan {
         val mx = median3(vx, kol, bar)
         val my = median3(vy, kol, bar)
 
-        // Bobot: gerak terkompensasi dipakai penuh bila galatnya jelas lebih kecil dari campuran statis.
+        // Bobot per blok untuk memadukan gerak terkompensasi dengan campuran statis.
         val bobot = FloatArray(n)
         val skala = JUMLAH_SAMPEL * 255f
         for (by in 0 until bar) for (bx in 0 until kol) {
@@ -150,9 +150,36 @@ object Gerakan {
             val y0 = by * BLOK
             val eMc = sad(a, b, w, h, x0, y0, mx[i].roundToInt(), my[i].roundToInt()) / skala
             val eSt = sad(a, b, w, h, x0, y0, 0, 0) / skala
-            bobot[i] = ((eSt + MARJ - eMc) / (2f * MARJ)).coerceIn(0f, 1f)
+            // Gerak terkompensasi dipakai penuh kecuali galatnya jelas lebih buruk dari campuran statis.
+            bobot[i] = (1f - (eMc - eSt) / MARJ).coerceIn(0f, 1f)
         }
         return Medan(kol, bar, mx, my, median3(bobot, kol, bar))
+    }
+
+    class Statistik(
+        /** Besar gerak rata-rata seluruh blok, dalam piksel citra penuh per frame sumber. */
+        val rataPikselPenuh: Float,
+        /** Bagian blok yang bergerak (lebih dari 1 piksel citra kecil), 0..1. */
+        val blokBergerak: Float,
+        /** Dari blok yang bergerak, bagian yang memakai gerak terkompensasi (bobot di atas 0,5), 0..1. */
+        val terkompensasi: Float
+    )
+
+    fun statistik(m: Medan, skala: Int): Statistik {
+        val n = m.vx.size
+        if (n == 0) return Statistik(0f, 0f, 0f)
+        var jumlah = 0f
+        var bergerak = 0
+        var baik = 0
+        for (i in 0 until n) {
+            val besar = kotlin.math.sqrt(m.vx[i] * m.vx[i] + m.vy[i] * m.vy[i])
+            jumlah += besar
+            if (besar > 1f) {
+                bergerak++
+                if (m.bobot[i] > 0.5f) baik++
+            }
+        }
+        return Statistik(jumlah / n * skala, bergerak.toFloat() / n, if (bergerak == 0) 1f else baik.toFloat() / bergerak)
     }
 
     private fun kode(v: Float): Byte = (min(max(v, 0f), 1f) * 255f).roundToInt().toByte()

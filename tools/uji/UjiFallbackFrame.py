@@ -118,8 +118,25 @@ gerak = (root / "app/src/main/java/id/jernih/Gerakan.kt").read_text(encoding="ut
 assert "Ikon.VIDEO to \"FPS\"" in main and "3 -> if (layar != 8) naikFps() else return false" in main
 assert "private fun naikFps()" in main and "private fun mulaiNaikFps" in main and "private fun tampilHasilNaikFps" in main
 assert "q == 7" in main and "q == 8" in main and "5, 7, 8 -> home()" in main
-assert "FpsBaca.baca(this, uriGaleri)" in main, "hasil harus diperiksa ulang dari berkas di galeri"
+servis = (root / "app/src/main/java/id/jernih/FpsService.kt").read_text(encoding="utf-8")
+assert "FpsBaca.baca(this, uriGaleri)" in servis, "hasil harus diperiksa ulang dari berkas di galeri"
 assert "NaikFpsRumus.antara(rPrev, r, k, opsi.fps)" in naik and "Gerakan.perkirakan(lumaPrev, lumaCur, lw, lh)" in naik
 assert "EGLExt.eglPresentationTimeANDROID" in naik and "signalEndOfInputStream" in naik
-assert "const val JANGKAU = 12" in gerak and "fun kemas(m: Medan)" in gerak
+assert "const val JANGKAU = 16" in gerak and "fun kemas(m: Medan)" in gerak
 print("PASS: Naikkan FPS (Beta)")
+
+# Proses latar, loading, simulasi rasio, galeri Pixora, dan pemasang APK diagnostik.
+manifest = (root / "app/src/main/AndroidManifest.xml").read_text(encoding="utf-8")
+assert 'android:name=".FpsService"' in manifest and 'foregroundServiceType="dataSync"' in manifest
+assert "startForeground(ID_PROGRES" in servis and "PARTIAL_WAKE_LOCK" in servis and "STOP_FOREGROUND_REMOVE" in servis
+assert "FpsKerja.pendengar = fpsPendengar" in main and "FpsService.mulai(this, u, opsi)" in main
+assert "class KProsesFps" in (root / "app/src/main/java/id/jernih/TampilanFps.kt").read_text(encoding="utf-8")
+assert "class KRasioSim" in (root / "app/src/main/java/id/jernih/TampilanFps.kt").read_text(encoding="utf-8")
+assert "private fun galeriPixoraFps()" in main and "GaleriData.muatPixora(this)" in main
+assert "fun muatPixora" in (root / "app/src/main/java/id/jernih/Galeri.kt").read_text(encoding="utf-8")
+assert "tulisAudioHingga(infoEnc.presentationTimeUs)" in naik, "audio harus selang-seling dengan video"
+assert "const val JANGKAU = 16" in gerak and "(eMc - eSt) / MARJ" in gerak
+pasang = (root / "app/src/main/java/id/jernih/PemasangApk.kt").read_text(encoding="utf-8")
+assert "createSession" in pasang and "EXTRA_STATUS_MESSAGE" in pasang
+assert "private fun periksaApkDipilih" in main and "private fun pasangApkDiagnostik" in main and "q == 9" in main
+print("PASS: proses latar, loading, simulasi rasio, galeri Pixora, pemasang APK")

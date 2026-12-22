@@ -5,6 +5,8 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
+import android.os.StatFs
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import org.json.JSONObject
@@ -12,6 +14,8 @@ import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
+import java.util.zip.ZipFile
 
 /**
  * Pembaruan di dalam aplikasi: cek rilis terbaru di GitHub, unduh APK sesuai arsitektur HP,
@@ -74,7 +78,7 @@ object Pembaruan {
                 if (a.optString("name") == nama) { url = a.optString("browser_download_url"); ukuran = a.optLong("size") }
             }
             if (url.isEmpty()) return Hasil.Gagal("File $nama tidak ada di rilis $versi.")
-            Hasil.Ada(versi, json.optString("body").trim().take(600), url, ukuran)
+            Hasil.Ada(versi, json.optString("body").substringBefore("SHA-256").trim().take(600), url, ukuran)
         } catch (e: Throwable) {
             Hasil.Gagal("Tidak bisa terhubung: ${e.message ?: e.javaClass.simpleName}")
         } finally {
@@ -140,6 +144,78 @@ object Pembaruan {
         } catch (e: Throwable) {
             true // tidak bisa memastikan: biarkan pemasang Android yang memutuskan
         }
+    }
+
+    /** Hasil pemeriksaan sebuah berkas APK terhadap aplikasi yang terpasang dan HP ini. */
+    class InfoApk(
+        val dapatDibaca: Boolean,
+        val namaPaket: String,
+        val versi: String,
+        val kode: Long,
+        val ukuran: Long,
+        val sha256: String,
+        /** null bila tanda tangan salah satu pihak tidak bisa dibaca atau aplikasi belum terpasang. */
+        val tandaTanganSama: Boolean?,
+        val paketTerpasang: Boolean,
+        val versiTerpasang: String,
+        val kodeTerpasang: Long,
+        val abiApk: List<String>,
+        val abiHp: List<String>,
+        val ruangKosong: Long
+    )
+
+    /** Kesimpulan berbahasa Indonesia dari pemeriksaan: apa yang salah dan apa yang sebaiknya dilakukan. */
+    fun kesimpulan(i: InfoApk, namaPaketSendiri: String): List<String> {
+        val out = ArrayList<String>()
+        if (!i.dapatDibaca) {
+            out.add("Berkas ini tidak bisa dibaca sebagai APK: kemungkinan rusak atau terpotong saat dikirim. Unduh atau kirim ulang berkasnya.")
+            return out
+        }
+        if (i.namaPaket != namaPaketSendiri) out.add("Ini bukan APK Pixora (paket ${i.namaPaket}).")
+        if (i.paketTerpasang && i.tandaTanganSama == false) {
+            out.add("Tanda tangan BERBEDA dengan Pixora yang terpasang, jadi tidak bisa menimpanya. Hapus Pixora terlebih dahulu lalu pasang ulang (data aplikasi ikut hilang).")
+        }
+        if (i.paketTerpasang && i.kode < i.kodeTerpasang) {
+            out.add("Versi APK (${i.versi}) lebih lama dari yang terpasang (${i.versiTerpasang}); Android menolak penurunan versi.")
+        }
+        if (i.abiApk.isNotEmpty() && i.abiApk.none { it in i.abiHp }) {
+            out.add("APK ini berisi arsitektur ${i.abiApk.joinToString()}, sedangkan HP mendukung ${i.abiHp.joinToString()}. Pakai APK universal.")
+        }
+        val butuh = i.ukuran * 5
+        if (i.ruangKosong in 1 until butuh) {
+            out.add("Ruang penyimpanan kosong tinggal ${i.ruangKosong / 1048576} MB; pemasangan butuh sekitar ${butuh / 1048576} MB. Kosongkan penyimpanan.")
+        }
+        if (out.isEmpty()) out.add("Berkas tampak sehat dan cocok untuk HP ini. Ketuk Pasang untuk memasang dan melihat kode galat asli bila gagal.")
+        return out
+    }
+
+    private fun hex(b: ByteArray) = MessageDigest.getInstance("SHA-256").digest(b).joinToString("") { "%02x".format(it) }
+
+    @Suppress("DEPRECATION")
+    private fun sertifikat(p: android.content.pm.PackageInfo): Set<String>? = try {
+        val daftar = if (Build.VERSION.SDK_INT >= 28) p.signingInfo?.apkContentsSigners else p.signatures
+        daftar?.map { hex(it.toByteArray()) }?.toSet()?.takeIf { it.isNotEmpty() }
+    } catch (e: Throwable) { null }
+
+    @Suppress("DEPRECATION")
+    fun periksaApk(ctx: Context, apk: File): InfoApk {
+        val pm = ctx.packageManager
+        val bendera = if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
+        val sha = try { PemasangApk.sha256(apk) } catch (e: Throwable) { "" }
+        val abiHp = Build.SUPPORTED_ABIS.toList()
+        val ruang = try { StatFs(Environment.getDataDirectory().path).availableBytes } catch (e: Throwable) { 0L }
+        val baru = try { pm.getPackageArchiveInfo(apk.absolutePath, bendera) } catch (e: Throwable) { null }
+        val abiApk = try {
+            ZipFile(apk).use { z -> z.entries().asSequence().map { it.name }.filter { it.startsWith("lib/") && it.count { c -> c == '/' } >= 2 }.map { it.split("/")[1] }.toSortedSet().toList() }
+        } catch (e: Throwable) { emptyList() }
+        if (baru == null) return InfoApk(false, "", "", 0L, apk.length(), sha, null, false, "", 0L, abiApk, abiHp, ruang)
+        val lama = try { pm.getPackageInfo(baru.packageName, bendera) } catch (e: Throwable) { null }
+        val kodeBaru = if (Build.VERSION.SDK_INT >= 28) baru.longVersionCode else baru.versionCode.toLong()
+        val kodeLama = if (lama == null) 0L else if (Build.VERSION.SDK_INT >= 28) lama.longVersionCode else lama.versionCode.toLong()
+        val a = sertifikat(baru)
+        val b = lama?.let { sertifikat(it) }
+        return InfoApk(true, baru.packageName, baru.versionName ?: "?", kodeBaru, apk.length(), sha,
+            if (a != null && b != null) a == b else null, lama != null, lama?.versionName ?: "", kodeLama, abiApk, abiHp, ruang)
     }
 
     fun izinPasang(ctx: Context): Boolean =

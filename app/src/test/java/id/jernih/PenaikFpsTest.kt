@@ -133,4 +133,52 @@ class PenaikFpsTest {
         assertEquals(0.0, u.fpsRata, 0.0)
         assertEquals(1, u.frame)
     }
+
+    @Test
+    fun kelancaranSeratusPersenBilaSelangRata() {
+        val t = LongArray(121) { it * 16_667L }
+        assertEquals(100.0, FpsBaca.ukur(t).stabilPersen, 1e-9)
+    }
+
+    @Test
+    fun kelancaranTurunBilaAdaFrameJatuh() {
+        // Setiap frame kesepuluh jatuh: selang di tempat itu dua kali lipat.
+        val daftar = ArrayList<Long>()
+        var waktu = 0L
+        for (i in 0 until 100) {
+            daftar.add(waktu)
+            waktu += if (i % 10 == 9) 33_334L else 16_667L
+        }
+        val u = FpsBaca.ukur(daftar.toLongArray())
+        assertTrue("stabil=${u.stabilPersen}", u.stabilPersen in 85.0..95.0)
+        assertTrue(u.deltaMaks > 2 * u.deltaMin - 10)
+    }
+
+    @Test
+    fun jendelaPasMenyisakanBarHitamDiKiriKanan() {
+        val j = NaikFpsRumus.jendela(false, 1080, 1920, 1080, 1080)
+        assertEquals(0.21875f, j[0], 1e-3f)
+        assertEquals(0.78125f, j[1], 1e-3f)
+        assertEquals(0f, j[2], 1e-4f)
+        assertEquals(1f, j[3], 1e-4f)
+        assertEquals(0f, j[4], 1e-4f)
+        assertEquals(1f, j[5], 1e-4f)
+    }
+
+    @Test
+    fun jendelaIsiMemotongSumberDiAtasDanBawah() {
+        val j = NaikFpsRumus.jendela(true, 1080, 1920, 1080, 1080)
+        assertEquals(0f, j[0], 1e-4f)
+        assertEquals(1f, j[1], 1e-4f)
+        assertEquals(0.21875f, j[6], 1e-3f)
+        assertEquals(0.78125f, j[7], 1e-3f)
+    }
+
+    @Test
+    fun jendelaRasioSamaMemenuhiSemuanya() {
+        for (isi in listOf(true, false)) {
+            val j = NaikFpsRumus.jendela(isi, 1080, 1920, 720, 1280)
+            assertArrayEquals(floatArrayOf(0f, 1f, 0f, 1f, 0f, 1f, 0f, 1f), j, 1e-4f)
+        }
+    }
 }

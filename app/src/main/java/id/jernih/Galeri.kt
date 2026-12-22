@@ -55,6 +55,28 @@ object GaleriData {
         return if (out.size > maks) out.subList(0, maks).toList() else out
     }
 
+    /** Video di folder Pixora (hasil jernih dan hasil naikkan fps), terbaru lebih dulu. */
+    @Suppress("DEPRECATION")
+    fun muatPixora(ctx: Context, maks: Int = 300): List<ItemGaleri> {
+        val out = ArrayList<ItemGaleri>()
+        try {
+            val (pilih, arg) = if (Build.VERSION.SDK_INT >= 29)
+                "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?" to arrayOf("%Pixora/%")
+            else "${MediaStore.Video.Media.DATA} LIKE ?" to arrayOf("%/Pixora/%")
+            ctx.contentResolver.query(
+                MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+                arrayOf(MediaStore.Video.Media._ID, MediaStore.Video.Media.DATE_ADDED, MediaStore.Video.Media.DURATION),
+                pilih, arg, MediaStore.Video.Media.DATE_ADDED + " DESC"
+            )?.use { c ->
+                var n = 0
+                while (c.moveToNext() && n < maks) {
+                    out.add(ItemGaleri(ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, c.getLong(0)), true, c.getLong(1), c.getLong(2))); n++
+                }
+            }
+        } catch (e: Exception) {}
+        return out
+    }
+
     @Suppress("DEPRECATION")
     fun thumb(ctx: Context, it: ItemGaleri): Bitmap? {
         val key = it.uri.toString()

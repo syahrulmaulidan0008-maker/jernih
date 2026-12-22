@@ -65,6 +65,20 @@ object NaikFpsRumus {
         return floatArrayOf(0.5f - 0.5f * zx, 0.5f - 0.5f * zy, zx, zy)
     }
 
+    /**
+     * Jendela simulasi di sisi keluaran dan sumber, semuanya 0..1 dari atas ke bawah:
+     * [u0, u1, v0, v1, sx0, sx1, sy0, sy1]. Bagian keluaran [u0,u1]x[v0,v1] diisi bagian sumber
+     * [sx0,sx1]x[sy0,sy1]; sisanya hitam (mode Pas).
+     */
+    fun jendela(isi: Boolean, ws: Int, hs: Int, wo: Int, ho: Int): FloatArray {
+        val p = peta(isi, ws, hs, wo, ho)
+        val u0 = max(0f, -p[0] / p[2])
+        val u1 = min(1f, (1f - p[0]) / p[2])
+        val v0 = max(0f, -p[1] / p[3])
+        val v1 = min(1f, (1f - p[1]) / p[3])
+        return floatArrayOf(u0, u1, v0, v1, p[0] + u0 * p[2], p[0] + u1 * p[2], p[1] + v0 * p[3], p[1] + v1 * p[3])
+    }
+
     /** Waktu keluaran ke-k (mikrodetik, relatif) untuk fps tujuan. */
     fun periodeUs(k: Long, fps: Int): Long = (k * 1_000_000L + fps / 2) / fps
 
@@ -99,7 +113,12 @@ object NaikFpsRumus {
 
 /** Membaca fps yang benar-benar terbaca dari berkas video (stempel waktu setiap frame, bukan hanya header). */
 object FpsBaca {
-    class Ukur(val fpsRata: Double, val fpsMedian: Double, val frame: Int, val durasiDetik: Double, val deltaMin: Long, val deltaMaks: Long)
+    class Ukur(
+        val fpsRata: Double, val fpsMedian: Double, val frame: Int, val durasiDetik: Double,
+        val deltaMin: Long, val deltaMaks: Long,
+        /** Persentase selang antar frame yang berada dalam 20% dari selang median (kelancaran pemutaran). */
+        val stabilPersen: Double = 100.0
+    )
 
     class Info(val ukur: Ukur, val fpsHeader: Double, val lebar: Int, val tinggi: Int, val mime: String, val ukuranByte: Long) {
         fun ringkas(): String {
@@ -111,12 +130,13 @@ object FpsBaca {
     fun ukur(waktuUs: LongArray): Ukur {
         val t = waktuUs.sortedArray()
         val n = t.size
-        if (n < 2) return Ukur(0.0, 0.0, n, 0.0, 0L, 0L)
+        if (n < 2) return Ukur(0.0, 0.0, n, 0.0, 0L, 0L, 0.0)
         val delta = LongArray(n - 1) { t[it + 1] - t[it] }
         val urut = delta.sortedArray()
         val median = urut[urut.size / 2].coerceAtLeast(1L)
         val span = (t[n - 1] - t[0]).coerceAtLeast(1L) / 1e6
-        return Ukur((n - 1) / span, 1e6 / median, n, span, urut.first(), urut.last())
+        val tepat = delta.count { Math.abs(it - median) <= median * 0.2 }
+        return Ukur((n - 1) / span, 1e6 / median, n, span, urut.first(), urut.last(), tepat * 100.0 / delta.size)
     }
 
     fun baca(ctx: Context, uri: Uri): Info? {
@@ -363,6 +383,33 @@ class PenaikFps(private val ctx: Context) {
             var muxMulai = false
             var trackV = -1
 
+            var pts0 = -1L
+            var sampelVideo = 0
+            var audioSelesai = extAudio == null || trackA < 0
+            val bufA = ByteBuffer.allocateDirect(
+                if (formatAudio != null && formatAudio.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE))
+                    max(64 * 1024, formatAudio.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE)) else 256 * 1024
+            )
+            val infoA = MediaCodec.BufferInfo()
+
+            // Audio ditulis selang-seling dengan video (bukan semuanya di akhir), supaya pemutar tidak
+            // tersendat atau membisu sesaat ketika harus melompat jauh di dalam berkas.
+            fun tulisAudioHingga(batasUs: Long) {
+                val ea = extAudio ?: return
+                if (audioSelesai || !muxMulai || trackA < 0) return
+                while (true) {
+                    val t = ea.sampleTime
+                    if (t < 0 || t > BATAS_US) { audioSelesai = true; return }
+                    val ta = max(0L, t - max(0L, pts0))
+                    if (ta > batasUs) return
+                    val n = ea.readSampleData(bufA, 0)
+                    if (n < 0) { audioSelesai = true; return }
+                    infoA.set(0, n, ta, ea.sampleFlags)
+                    mux.writeSampleData(trackA, bufA, infoA)
+                    ea.advance()
+                }
+            }
+
             fun kuras(akhir: Boolean) {
                 val codec = encoder.codec
                 if (akhir) codec.signalEndOfInputStream()
@@ -383,6 +430,8 @@ class PenaikFps(private val ctx: Context) {
                             buf.position(infoEnc.offset)
                             buf.limit(infoEnc.offset + infoEnc.size)
                             mux.writeSampleData(trackV, buf, infoEnc)
+                            sampelVideo++
+                            tulisAudioHingga(infoEnc.presentationTimeUs)
                         }
                         codec.releaseOutputBuffer(idx, false)
                         if (infoEnc.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) return
@@ -419,11 +468,14 @@ class PenaikFps(private val ctx: Context) {
 
             var idx = 0                 // indeks tekstur frame saat ini
             var adaPrev = false
-            var pts0 = -1L
             var rPrev = 0L
             var dtTerakhir = (1_000_000.0 / fpsSumber).toLong()
             var k = 0L
             var frameDecode = 0
+            var pasangan = 0
+            var sumGerak = 0f
+            var sumBergerak = 0f
+            var sumKompensasi = 0f
             var inputEos = false
             var outputEos = false
             val batasMasukUs = BATAS_US
@@ -461,6 +513,11 @@ class PenaikFps(private val ctx: Context) {
                 // 3. pasangan (sebelumnya, sekarang)
                 if (adaPrev) {
                     val medan = Gerakan.perkirakan(lumaPrev, lumaCur, lw, lh)
+                    val stat = Gerakan.statistik(medan, f)
+                    pasangan++
+                    sumGerak += stat.rataPikselPenuh
+                    sumBergerak += stat.blokBergerak
+                    sumKompensasi += stat.terkompensasi
                     bufMedan.position(0)
                     bufMedan.put(Gerakan.kemas(medan))
                     bufMedan.position(0)
@@ -544,31 +601,26 @@ class PenaikFps(private val ctx: Context) {
             if (jumlahKeluar == 0) throw IllegalStateException("Tidak ada frame yang berhasil dibuat dari video ini.")
             kuras(true)
 
-            // Audio disalin apa adanya setelah video selesai.
-            if (extAudio != null && trackA >= 0 && muxMulai) {
-                val ukuranBuf = if (formatAudio != null && formatAudio.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE))
-                    max(64 * 1024, formatAudio.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE)) else 256 * 1024
-                val bufA = ByteBuffer.allocateDirect(ukuranBuf)
-                val infoA = MediaCodec.BufferInfo()
-                extAudio.seekTo(0, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
-                while (true) {
-                    val n = extAudio.readSampleData(bufA, 0)
-                    if (n < 0) break
-                    val t = extAudio.sampleTime
-                    if (t > BATAS_US) break
-                    infoA.set(0, n, t, extAudio.sampleFlags)
-                    mux.writeSampleData(trackA, bufA, infoA)
-                    extAudio.advance()
-                }
-            }
+            tulisAudioHingga(Long.MAX_VALUE)
             if (!muxMulai) throw IllegalStateException("Muxer tidak pernah dimulai (encoder tidak mengeluarkan data).")
             mux.stop()
             mux.release()
             muxer = null
             selesai = true
             val lama = (System.currentTimeMillis() - mulai) / 1000.0
-            val ringkas = "${wo}x$ho, ${opsi.fps} fps, ${encoder.nama} (${if (encoder.keras) "hardware" else "software"}), " +
+            var ringkas = "${wo}x$ho, ${opsi.fps} fps, ${encoder.nama} (${if (encoder.keras) "hardware" else "software"}), " +
                 "$jumlahKeluar frame dari $frameDecode, proses ${"%.0f".format(lama)} dtk"
+            if (pasangan > 0) {
+                ringkas += ". Gerak rata-rata ${"%.1f".format(sumGerak / pasangan)} px per frame, " +
+                    "${(sumBergerak / pasangan * 100).toInt()}% area bergerak, " +
+                    "${(sumKompensasi / pasangan * 100).toInt()}% di antaranya terkompensasi"
+                if (sumGerak / pasangan > 0.5f && sumKompensasi / pasangan < 0.5f) {
+                    peringatan.add("Gerakan terlalu cepat atau rumit untuk diperkirakan; sebagian frame baru berupa campuran biasa dan belum terasa halus.")
+                }
+            }
+            if (sampelVideo < jumlahKeluar * 0.98) {
+                peringatan.add("Encoder hanya menulis $sampelVideo dari $jumlahKeluar frame (menjatuhkan ${jumlahKeluar - sampelVideo}); gerakan bisa terasa tersendat.")
+            }
             return Hasil.Sukses(keluar, ringkas, peringatan)
         } finally {
             try { decoder?.stop() } catch (e: Throwable) { }
