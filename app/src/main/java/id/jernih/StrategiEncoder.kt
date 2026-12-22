@@ -44,7 +44,7 @@ internal object StrategiEncoder {
 
     /** Memori encoder hardware habis: tahap 1 (mode Standar) masih hardware, jadi langsung ke software. */
     fun tahapBerikut(tahap: Int, maksimal: Boolean, galat: String): Int =
-        if (!maksimal && tahap == 0 && "NO_MEMORY" in galat) 2 else tahap + 1
+        if (!maksimal && tahap == 0 && ("NO_MEMORY" in galat || "0xfffffff4" in galat)) 2 else tahap + 1
 
     fun untukTahap(tahap: Int, maksimal: Boolean = false): Profil? =
         (if (maksimal) profilMaksimal else profil).getOrNull(tahap)
