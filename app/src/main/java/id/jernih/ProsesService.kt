@@ -45,7 +45,7 @@ class ProsesService : Service() {
             stopSelf()
         } else if (cpu == null) {
             cpu = (getSystemService(Context.POWER_SERVICE) as PowerManager).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "pixora:proses")
-                .apply { setReferenceCounted(false); acquire(20 * 60_000L) }
+                .apply { setReferenceCounted(false); acquire(2 * 60 * 60_000L) }
         }
         return START_NOT_STICKY
     }

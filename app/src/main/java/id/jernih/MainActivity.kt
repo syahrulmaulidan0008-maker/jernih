@@ -1226,7 +1226,16 @@ class MainActivity : Activity(), wa.Events {
             .setNegativeButton("Batal", null).show()
     }
 
-    private fun kembali() { batalEkspor(); player?.release(); player = null; lepasPemutarHasil(); vEfek = null; vDeblok = null; modePreview = ModePreview.NONE; resetMedia(); home() }
+    private fun kembali() {
+        if (!sibuk) { keluarEditor(); return }
+        PixDialog.Builder(this).setTitle("Batalkan proses?")
+            .setMessage("Video masih diproses. Keluar dari editor akan membatalkannya.")
+            .setNegativeButton("Lanjutkan", null)
+            .setPositiveButton("Batalkan") { _, _ -> if (layar == 4) keluarEditor() }
+            .setDanger().show()
+    }
+
+    private fun keluarEditor() { batalEkspor(); player?.release(); player = null; lepasPemutarHasil(); vEfek = null; vDeblok = null; modePreview = ModePreview.NONE; resetMedia(); home() }
 
     private fun layarNyala(on: Boolean) {
         val flag = android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
@@ -2743,15 +2752,22 @@ class MainActivity : Activity(), wa.Events {
         else if (q == 9) periksaApkDipilih(u)
     }
 
+    private val pemuat = java.util.concurrent.Executors.newSingleThreadExecutor()
+    @Volatile private var muatId = 0
+
     private fun mulaiMedia(u: Uri, video: Boolean) {
         batalEkspor()
+        val id = ++muatId
+        // Hasil kirim lama sudah diberitahukan lewat notifikasi; jangan muncul di media baru.
+        if (!Kirim.aktif) Kirim.selesai = null
         media = u; resetMedia()
         isVideo = video
         if (video) { atur = Atur(0, 0, 0, 0, 0); autoAtur = atur }
         resIdx = if (video) 0 else 1
         fpsIdx = 0; fpsAsli = 0f; aiIdx = 0
         Toast.makeText(this, "Memuat...", Toast.LENGTH_SHORT).show()
-        thread {
+        pemuat.execute {
+            if (id != muatId) return@execute
             try {
                 if (isVideo) {
                     val m = MediaMetadataRetriever()
@@ -2786,14 +2802,14 @@ class MainActivity : Activity(), wa.Events {
                             else otomatisVideo(u, durUs, f0)
                         autoAtur = atur
                     }
-                    runOnUiThread { editor(); if (f0 != null) cmp?.set(f0, null) }
+                    runOnUiThread { if (id == muatId) { editor(); if (f0 != null) cmp?.set(f0, null) } }
                 } else {
                     val o = muatFoto(u)
                     val k = min(1f, 1280f / max(o.width, o.height))
                     prevSrc = if (k < 1f) Bitmap.createScaledBitmap(o, (o.width * k).toInt(), (o.height * k).toInt(), true) else o
                     orig = o; prevAfter = null
                     atur = Enhancer.otomatis(prevSrc!!)
-                    runOnUiThread { editor() }
+                    runOnUiThread { if (id == muatId) { editor() } }
                 }
             } catch (e: Throwable) {
                 runOnUiThread { Toast.makeText(this, "Gagal memuat media: ${e.message ?: "berkas tidak bisa dibaca"}", Toast.LENGTH_LONG).show() }

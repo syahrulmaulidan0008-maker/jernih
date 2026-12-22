@@ -411,7 +411,7 @@ class KChips(ctx: Context, private val label: List<String>, pilih: Int, private 
         }
         if (terpilih >= 0) {
             rect.set(px, py + pad, px + pw, py + pad + h)
-            cat.style = Paint.Style.FILL
+            cat.style = Paint.Style.FILL; cat.color = Color.WHITE
             cat.shader = LinearGradient(rect.left, 0f, rect.right, 0f, Tema.aksen, Tema.sian, Shader.TileMode.CLAMP)
             c.drawRoundRect(rect, r, r, cat); cat.shader = null
         }
@@ -791,6 +791,7 @@ class KProses(ctx: Context) : View(ctx) {
     var onBatal: () -> Unit = {}
     private val cat = Paint(Paint.ANTI_ALIAS_FLAG)
     private val tp = TextPaint(Paint.ANTI_ALIAS_FLAG)
+    private val tpTahap = TextPaint(Paint.ANTI_ALIAS_FLAG)
     private val rect = RectF()
     private val rectBatal = RectF()
     private val ikon = GambarIkon.cat(ctx, Tema.aksen, 2f)
@@ -811,8 +812,8 @@ class KProses(ctx: Context) : View(ctx) {
         val w = width.toFloat(); val h = height.toFloat()
         cat.style = Paint.Style.FILL; cat.shader = null; cat.color = Color.argb(214, 240, 246, 255); c.drawRect(0f, 0f, w, h, cat)
         val cw = min(context.dp(300f), w - context.dp(32f)); val dalam = cw - context.dp(44f)
-        tp.typeface = Typeface.DEFAULT; tp.textSize = context.dp(12f); tp.color = Tema.teks2
-        val tTahap = StaticLayout.Builder.obtain(tahap, 0, tahap.length, tp, max(10, dalam.toInt())).setMaxLines(3).setEllipsize(TextUtils.TruncateAt.END).setAlignment(Layout.Alignment.ALIGN_CENTER).build()
+        tpTahap.textSize = context.dp(12f); tpTahap.color = Tema.teks2
+        val tTahap = StaticLayout.Builder.obtain(tahap, 0, tahap.length, tpTahap, max(10, dalam.toInt())).setMaxLines(3).setEllipsize(TextUtils.TruncateAt.END).setAlignment(Layout.Alignment.ALIGN_CENTER).build()
         val adaPersen = persen >= 0
         val cardH = context.dp(24f) + context.dp(44f) + context.dp(12f) + context.dp(24f) + (if (adaPersen) context.dp(46f) else context.dp(10f)) +
             context.dp(8f) + context.dp(12f) + tTahap.height + (if (sisa.isNotEmpty()) context.dp(22f) else 0f) + context.dp(10f) + context.dp(16f) + context.dp(20f)

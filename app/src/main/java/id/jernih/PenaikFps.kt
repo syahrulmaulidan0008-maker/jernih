@@ -398,7 +398,7 @@ class PenaikFps(private val ctx: Context) {
             val kunci = Object()
             var frameTersedia = false
             val dir = File(ctx.cacheDir, "naikfps").apply { mkdirs() }
-            dir.listFiles()?.forEach { if (it.name.endsWith(".mp4")) it.delete() }
+            dir.listFiles()?.forEach { if (it.name.startsWith("naikfps_")) it.delete() }
             val keluar = File(dir, "naikfps_${System.currentTimeMillis()}.mp4")
             berkasKeluar = keluar
             val mux = MediaMuxer(keluar.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
