@@ -357,7 +357,6 @@ class PenaikFps(private val ctx: Context) {
         var oesTex = 0
         var berkasKeluar: File? = null
         var berkasAudio: File? = null
-        var berkasAudio: File? = null
         var selesai = false
         try {
             ext.setDataSource(ctx, uri, null)
