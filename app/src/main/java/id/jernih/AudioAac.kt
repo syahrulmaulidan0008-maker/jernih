@@ -42,9 +42,15 @@ object AudioAac {
             } ?: throw IllegalStateException("Tidak ada audio")
             val fm = ext.getTrackFormat(jalur)
             ext.selectTrack(jalur)
-            val d = MediaCodec.createDecoderByType(fm.getString(MediaFormat.KEY_MIME)!!)
+            val mime = fm.getString(MediaFormat.KEY_MIME)!!
+            // MP3 tidak memakai data awal (csd). Sebagian HP membawa csd kosong dari wadah MP4
+            // yang membuat decoder MP3 gagal, jadi formatnya disusun ulang dari nol.
+            val formatDekoder = if (mime != MediaFormat.MIMETYPE_AUDIO_MPEG) fm else MediaFormat.createAudioFormat(
+                mime, fm.getInteger(MediaFormat.KEY_SAMPLE_RATE), fm.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+            )
+            val d = MediaCodec.createDecoderByType(mime)
             dek = d
-            d.configure(fm, null, null, 0)
+            d.configure(formatDekoder, null, null, 0)
             d.start()
             val m = MediaMuxer(keluar.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
             mux = m
