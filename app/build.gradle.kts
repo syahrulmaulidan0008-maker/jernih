@@ -6,8 +6,8 @@ android {
         applicationId = "id.jernih"
         minSdk = 24
         targetSdk = 34
-        versionCode = 39
-        versionName = "3.19.4"
+        versionCode = 40
+        versionName = "3.19.5"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }

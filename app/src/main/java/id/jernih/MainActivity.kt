@@ -1264,7 +1264,10 @@ class MainActivity : Activity(), wa.Events {
         } catch (e: Throwable) {}
     }
 
+    private var urutanEkspor = 0
+
     private fun batalEkspor() {
+        urutanEkspor++
         hentiProses()
         versi++
         try { trafo?.cancel() } catch (e: Throwable) {}
@@ -2320,6 +2323,12 @@ class MainActivity : Activity(), wa.Events {
         val cadangan = tahapCadangan > 0
         if (sibuk) return
         val u = media ?: return
+        // Dua proses video sekaligus menghabiskan memori encoder.
+        if (FpsKerja.aktif) {
+            kirimSetelah = false; simpanSetelah = false
+            note("Proses Naikkan FPS masih berjalan. Tunggu selesai, lalu coba lagi.")
+            return
+        }
         sibuk = true
         layarNyala(true)
         mulaiProses()
@@ -2429,7 +2438,7 @@ class MainActivity : Activity(), wa.Events {
             if (layar == 4) { if (out == null) siapkanPemutar(pasang = false); pilihPreview(true); tampilTab(); if (!terlihat) player?.pause() }
         }
         fun cobaProfilBerikutnya(detail: String) {
-            val tahapBerikut = tahapCadangan + 1
+            val tahapBerikut = StrategiEncoder.tahapBerikut(tahapCadangan, maksimal, detail)
             // Simpan ringkasan tahap sebelumnya agar dialog akhir menjelaskan seluruh percobaan,
             // bukan hanya kegagalan encoder yang terakhir.
             val riwayatBaru = (riwayatEncoder + "Tahap $tahapCadangan gagal: ${detail.take(1400)}").takeLast(5)
@@ -2463,10 +2472,19 @@ class MainActivity : Activity(), wa.Events {
             val fpsTeks = profil.batasFps?.let { "maks. ${it} fps" } ?: "FPS sumber"
             note("Encoder utama gagal. Mencoba $resolusiTeks / $fpsTeks, $modeTeks ($bitrateTeks)" + (if (profil.gunakanBitrateRencana) ", bitrate tetap sesuai rencana." else ", bitrate bawaan codec (kualitas bisa turun)."))
             faktorBr = 1.0
-            exportVideo(
-                startUs, lenMs, pratinjau, ulang, tahapBerikut,
-                paksaEncode = true, riwayatEncoder = riwayatBaru
-            )
+            // Codec yang gagal dilepas secara tertunda oleh sistem. Beri jeda sebelum membuat yang baru.
+            sibuk = true
+            val urutan = urutanEkspor
+            System.gc()
+            pewaktu.postDelayed({
+                if (urutan == urutanEkspor) {
+                    sibuk = false
+                    exportVideo(
+                        startUs, lenMs, pratinjau, ulang, tahapBerikut,
+                        paksaEncode = true, riwayatEncoder = riwayatBaru
+                    )
+                }
+            }, 2_000)
         }
         // Bila sumber sudah MP4/H.264 yang cukup bersih dan semua pengaturan masih netral,
         // salin byte aslinya. Ini menghindari generasi kompresi baru yang tidak diperlukan.
