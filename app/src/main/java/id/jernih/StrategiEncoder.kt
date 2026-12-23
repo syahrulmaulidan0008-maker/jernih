@@ -23,11 +23,11 @@ internal object StrategiEncoder {
         Profil(0, null, null, Jalur.DEFAULT, ModeBitrate.VBR, true),
         // Tahap 1: encoder hardware yang sama tetapi 30 fps, supaya resolusi 1080p tetap terjaga bila 60 fps gagal.
         // Tahap 2-3: encoder software 720p/30 dengan bitrate rencana (dibatasi 12 Mbps di tahap software).
-        Profil(1, 1080, 30, Jalur.DEFAULT, ModeBitrate.VBR, true),
-        Profil(2, 720, 30, Jalur.SOFTWARE_SAJA, ModeBitrate.VBR, true),
-        Profil(3, 720, 30, Jalur.SOFTWARE_SAJA, ModeBitrate.CBR, true),
+        Profil(1, 720, null, Jalur.DEFAULT, ModeBitrate.VBR, true),
+        Profil(2, 720, null, Jalur.SOFTWARE_SAJA, ModeBitrate.VBR, true),
+        Profil(3, 720, null, Jalur.SOFTWARE_SAJA, ModeBitrate.CBR, true),
         // Upaya terakhir: bitrate bawaan codec (beberapa encoder vendor menolak bitrate kustom).
-        Profil(4, 480, 30, Jalur.DEFAULT, ModeBitrate.VBR, false)
+        Profil(4, 480, null, Jalur.DEFAULT, ModeBitrate.VBR, false)
     )
 
     /**

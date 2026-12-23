@@ -2347,7 +2347,13 @@ class MainActivity : Activity(), wa.Events {
         val modeFpsEfektif = StrategiEncoder.modeFpsEfektif(strategi, fpsAktif())
         // Mode Maksimal: shader Pixora hanya ditinggalkan pada tahap yang memintanya. Mode Standar: semua tahap cadangan.
         val tanpaShader = if (maksimal) strategi.tanpaShader else cadangan
-        val rc = rencana(modeResEfektif, modeFpsEfektif)
+        var rc = rencana(modeResEfektif, modeFpsEfektif)
+        // FPS pilihan pengguna dipertahankan. Bila chip tidak sanggup, resolusinya yang diturunkan ke 720p.
+        val panjang = max(vW, vH).toLong() * rc.resolusi / max(1, min(vW, vH))
+        if (tahapCadangan == 0 && rc.resolusi > 720 && !PembatasEncoder.hardwareSanggup(panjang.toInt(), rc.resolusi, rc.fps)) {
+            rc = rencana(Perencana.RES_720, modeFpsEfektif)
+            note("HP ini tidak sanggup 1080p di ${rc.fps.roundToInt()} fps, jadi dibuat ${rc.resolusi}p dengan FPS tetap.")
+        }
         // Encoder software di HP ini hanya menerima sampai 12 Mbps; tanpa pembatasan, tahap software tidak punya kandidat.
         val br = if (strategi.jalur == StrategiEncoder.Jalur.SOFTWARE_SAJA) min(rc.bitrate, 12_000_000) else rc.bitrate
         aurora?.jeda(true)
@@ -2366,16 +2372,10 @@ class MainActivity : Activity(), wa.Events {
         // menjadi 120 fps palsu dengan menggandakan frame.
         // Video 120 fps dikecilkan rapi ke 60 (atau 30) fps sebelum efek berat, supaya GPU tidak
         // memproses frame yang akan dibuang dan bit per frame cukup untuk tampil HD.
-        // Encoder hardware: bila chip tidak sanggup, atau sudah pernah gagal, turunkan ke 30 fps.
-        val pendek = max(1, min(vW, vH))
-        val panjang = max(vW, vH).toLong() * rc.resolusi / pendek
-        val dibatasi = strategi.jalur == StrategiEncoder.Jalur.DEFAULT && rc.fps > 31f &&
-            (tahapCadangan > 0 || !PembatasEncoder.hardwareSanggup(panjang.toInt(), rc.resolusi, rc.fps))
-        val batasFps = if (dibatasi) 30f else rc.fps
-        if (dibatasi) note("HP ini tidak sanggup ${rc.resolusi}p di ${rc.fps.roundToInt()} fps, jadi dibuat 30 fps.")
+        val batasFps = rc.fps
         val fx = ArrayList<Effect>()
         if (!tanpaShader) {
-            if ((dibatasi || modeFpsEfektif != Perencana.FPS_ASLI) && (fpsAsli <= 0f || fpsAsli > batasFps + 1f)) {
+            if (modeFpsEfektif != Perencana.FPS_ASLI && (fpsAsli <= 0f || fpsAsli > batasFps + 1f)) {
                 // Kelipatan bulat (120 ke 60, 60 ke 30): ambil tiap frame ke-n supaya ritme gerak rata
                 // dan tidak patah-patah. Rasio tidak bulat (mis. 90 ke 60) memakai penurun frame bawaan.
                 val rasio = if (fpsAsli > 0f) fpsAsli / batasFps else 0f
@@ -2390,7 +2390,7 @@ class MainActivity : Activity(), wa.Events {
         } else {
             // Jalur kompatibilitas hanya menggunakan efek bawaan Media3, bukan shader kustom Pixora.
             // Presentation mempertahankan rasio aspek dan membulatkan sisi yang dihitung ke genap.
-            if ((dibatasi || modeFpsEfektif != Perencana.FPS_ASLI) && (fpsAsli <= 0f || fpsAsli > batasFps + 1f)) {
+            if (modeFpsEfektif != Perencana.FPS_ASLI && (fpsAsli <= 0f || fpsAsli > batasFps + 1f)) {
                 fx.add(FrameDropEffect.createDefaultFrameDropEffect(batasFps))
             }
             if (vW > 0 && vH > 0 && min(vW, vH) > rc.resolusi) {

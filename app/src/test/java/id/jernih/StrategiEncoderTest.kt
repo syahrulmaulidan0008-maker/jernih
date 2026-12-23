@@ -43,7 +43,8 @@ class StrategiEncoderTest {
 
     @Test
     fun fallbackTidakJatuhKeResolusiRendahSebelumTahapTerakhir() {
-        assertEquals(1080, StrategiEncoder.untukTahap(1)!!.batasSisiPendek)
+        assertEquals(720, StrategiEncoder.untukTahap(1)!!.batasSisiPendek)
+        for (t in 1..4) assertNull(StrategiEncoder.untukTahap(t)!!.batasFps)
         for (t in 2..3) assertEquals(720, StrategiEncoder.untukTahap(t)!!.batasSisiPendek)
         assertEquals(480, StrategiEncoder.untukTahap(4)!!.batasSisiPendek)
     }
@@ -86,7 +87,8 @@ class StrategiEncoderTest {
 
     @Test
     fun modeStandarTidakBerubah() {
-        assertEquals(1080, StrategiEncoder.untukTahap(1)!!.batasSisiPendek)
+        assertEquals(720, StrategiEncoder.untukTahap(1)!!.batasSisiPendek)
+        for (t in 1..4) assertNull(StrategiEncoder.untukTahap(t)!!.batasFps)
         assertEquals(480, StrategiEncoder.untukTahap(4)!!.batasSisiPendek)
         assertNull(StrategiEncoder.untukTahap(5))
     }
