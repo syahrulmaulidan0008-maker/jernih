@@ -584,7 +584,8 @@ class MainActivity : Activity(), wa.Events {
             text = s; textSize = if (resources.configuration.screenWidthDp < 380) 26f else 29f; typeface = Rupa.tebal; setTextColor(gelap); includeFontPadding = false
         }
         val hero = FrameLayout(this).apply { clipChildren = false }
-        hero.addView(KGerak(this, R.raw.g_home, R.drawable.still_home), FrameLayout.LayoutParams(d(194), d(194), Gravity.END or Gravity.CENTER_VERTICAL).apply { rightMargin = -d(26) })
+        val sisiHero = d((resources.configuration.screenWidthDp * 0.50f).toInt().coerceIn(150, 194))
+        hero.addView(KGerak(this, R.raw.g_home, R.drawable.still_home), FrameLayout.LayoutParams(sisiHero, sisiHero, Gravity.END or Gravity.CENTER_VERTICAL).apply { rightMargin = -d(26) })
         hero.addView(judul, FrameLayout.LayoutParams(-2, -2, Gravity.START or Gravity.CENTER_VERTICAL))
         root.addView(hero, lp(-1, d(194)).apply { topMargin = d(4) })
         val sub = TextView(this).apply { text = "Resolusi dan bitrate pas, tidak burik di WhatsApp."; textSize = 13.5f; typeface = Rupa.biasa; setTextColor(redup) }

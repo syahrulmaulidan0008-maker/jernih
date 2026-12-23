@@ -838,7 +838,7 @@ class KPill(ctx: Context) : View(ctx) {
     var hidup = false
         set(v) { field = v; invalidate() }
     private var denyut = 0f
-    private val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Rupa.tebal; textSize = ctx.dp(12f); color = Tema.teks }
+    private val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Rupa.tebal; textSize = ctx.dp(if (ctx.resources.configuration.screenWidthDp < 380) 10.5f else 12f); color = Tema.teks }
     private val cat = Paint(Paint.ANTI_ALIAS_FLAG)
     private val anim = ValueAnimator.ofFloat(0f, 1f).apply {
         duration = 1500; repeatCount = ValueAnimator.INFINITE
@@ -1123,6 +1123,10 @@ class KNavBar(ctx: Context, private val item: List<Pair<Ikon, String>>, aktif: I
             huruf.color = col
             val naik = if (i == aktif && animLompat.isRunning) 1f - min(1f, lompat * 1.6f) else 0f
             huruf.alpha = (255 * (1f - naik)).toInt()
+            huruf.textSize = ctx().dp(11f)
+            val muat = (width - ctx().dp(36f)) / 5f
+            val perlu = huruf.measureText("Beranda")
+            if (perlu > muat) huruf.textSize = ctx().dp(11f) * muat / perlu
             val tx = TextUtils.ellipsize(item[i].second, huruf, iw - ctx().dp(12f), TextUtils.TruncateAt.END).toString()
             c.drawText(tx, cx, atas + ctx().dp(55f) + ctx().dp(6f) * naik, huruf)
             huruf.alpha = 255
