@@ -256,7 +256,8 @@ class MainActivity : Activity(), wa.Events {
         if (layarHasil != null) { tutupHasil(); return }
         when (layar) {
             4 -> kembali()
-            5, 7, 8 -> home()
+            5 -> if (galeriKode != 0) naikFps() else home()
+            7, 8 -> home()
             9 -> naikFps()
             2 -> { hentiLayanan(); connectScreen() }
             else -> super.onBackPressed()
@@ -585,7 +586,7 @@ class MainActivity : Activity(), wa.Events {
         }
         val hero = FrameLayout(this).apply { clipChildren = false }
         val sisiHero = d((resources.configuration.screenWidthDp * 0.50f).toInt().coerceIn(150, 194))
-        hero.addView(KGerak(this, R.raw.g_home, R.drawable.still_home), FrameLayout.LayoutParams(sisiHero, sisiHero, Gravity.END or Gravity.CENTER_VERTICAL).apply { rightMargin = -d(26) })
+        hero.addView(KVideoIkon(this, R.raw.v_home, R.drawable.poster_home), FrameLayout.LayoutParams(sisiHero, sisiHero, Gravity.END or Gravity.CENTER_VERTICAL).apply { rightMargin = -d(8) })
         hero.addView(judul, FrameLayout.LayoutParams(-2, -2, Gravity.START or Gravity.CENTER_VERTICAL))
         root.addView(hero, lp(-1, d(194)).apply { topMargin = d(4) })
         val sub = TextView(this).apply { text = "Resolusi dan bitrate pas,\ntidak burik di WhatsApp."; textSize = 13.5f; typeface = Rupa.biasa; setTextColor(redup) }
@@ -612,7 +613,7 @@ class MainActivity : Activity(), wa.Events {
     private fun navPilih(i: Int): Boolean {
         when (i) {
             0 -> if (layar != 3) home() else return false
-            1 -> if (layar != 5) galeri(0) else return false
+            1 -> if (layar != 5 || galeriKode != 0) galeri(0) else return false
             2 -> if (layar != 6) statusScreen() else return false
             3 -> if (layar != 8) naikFps() else return false
             else -> if (layar != 7) tentang() else return false
@@ -620,14 +621,20 @@ class MainActivity : Activity(), wa.Events {
         return true
     }
 
+    private var tiraiNav: View? = null
+
     private fun tampilNav(aktif: Int) {
         var bar = navBar
         if (bar == null) {
             bar = KNavBar(this, listOf(Ikon.BERANDA to "Beranda", Ikon.GALERI to "Galeri", Ikon.RIWAYAT to "Status", Ikon.VIDEO to "FPS", Ikon.INFO to "Tentang"), aktif) { navPilih(it) }
             bar.sumber = konten
+            val t = View(this).apply { background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Tema.alpha(Tema.ink0, 0f), Tema.ink0, Tema.ink0)) }
+            isi.addView(t, FrameLayout.LayoutParams(-1, d(86), Gravity.BOTTOM))
+            tiraiNav = t
             isi.addView(bar, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply { setMargins(d(14), 0, d(14), d(4)) })
             navBar = bar
         }
+        tiraiNav?.visibility = View.VISIBLE
         val sedangTersembunyi = bar.visibility != View.VISIBLE || navAktif < 0
         bar.animate().cancel()
         bar.visibility = View.VISIBLE
@@ -644,6 +651,7 @@ class MainActivity : Activity(), wa.Events {
         val bar = navBar ?: return
         if (navAktif < 0) return
         navAktif = -1
+        tiraiNav?.visibility = View.GONE
         bar.animate().cancel()
         bar.animate().alpha(0f).translationY(d(90).toFloat()).setDuration(220).setInterpolator(DecelerateInterpolator())
             .withEndAction { if (navAktif < 0) bar.visibility = View.GONE }.start()
@@ -774,8 +782,8 @@ class MainActivity : Activity(), wa.Events {
         fpsRenderGaleri = null
 
         root.addView(Rupa.barisPilih(this, R.drawable.nav_galeri, "Pilih dari galeri Pixora", "Video hasil buatan Pixora") { if (FpsKerja.aktif) tolakSibuk() else galeriPixoraFps() }, lp(-1, -2))
-        root.addView(Rupa.barisPilih(this, R.drawable.fit_video, "Pilih dari berkas lain", "Video dari folder mana pun") { if (FpsKerja.aktif) tolakSibuk() else pick("video/*", 7) }, lp(-1, -2).apply { topMargin = d(8) })
-        root.addView(Rupa.barisPilih(this, R.drawable.fit_wand, "Cek fps video apa pun", "Baca fps tanpa mengolah") { pick("video/*", 8) }, lp(-1, -2).apply { topMargin = d(8) })
+        root.addView(Rupa.barisPilih(this, R.drawable.fit_video, "Pilih dari berkas lain", "Video dari folder mana pun") { if (FpsKerja.aktif) tolakSibuk() else galeri(2, 7) }, lp(-1, -2).apply { topMargin = d(8) })
+        root.addView(Rupa.barisPilih(this, R.drawable.fit_wand, "Cek fps video apa pun", "Baca fps tanpa mengolah") { galeri(2, 8) }, lp(-1, -2).apply { topMargin = d(8) })
         val ketSumber = text("", 13f, gelap)
         ketSumber.gravity = Gravity.START
         ketSumber.text = fpsInfo?.let { "Video dipilih: ${if (fpsNama.isNotEmpty()) fpsNama + "\n" else ""}${it.ringkas()}" } ?: "Belum ada video dipilih."
@@ -1349,7 +1357,7 @@ class MainActivity : Activity(), wa.Events {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == 20 && layar == 5) galeri(galeriFilter)
+        if (requestCode == 20 && layar == 5) galeri(galeriFilter, galeriKode)
     }
 
     private fun terapGrid() {
@@ -1360,15 +1368,20 @@ class MainActivity : Activity(), wa.Events {
         kosongTv?.text = if (l.isEmpty()) "Belum ada ${when (galeriFilter) { 1 -> "foto"; 2 -> "video"; else -> "foto atau video" }} yang bisa ditampilkan." else ""
     }
 
-    private fun galeri(filter: Int) {
-        layar = 5; galeriFilter = filter
-        screen("Pilih media", scroll = false, withInfo = false, back = true, nav = 1, aksiKembali = { home() })
-        if (resources.displayMetrics.heightPixels / resources.displayMetrics.density >= 600) root.addView(Rupa.seni(this, R.drawable.art_gal), lp(-1, d(120)))
+    /** 0 = galeri biasa; 7 = pilih video untuk naik FPS; 8 = cek fps video. */
+    private var galeriKode = 0
+
+    private fun galeri(filter: Int, kode: Int = 0) {
+        layar = 5; galeriFilter = filter; galeriKode = kode
+        screen(if (kode == 0) "Pilih media" else "Pilih video", scroll = false, withInfo = false, back = true, nav = if (kode == 0) 1 else 3, aksiKembali = { if (kode == 0) home() else naikFps() })
+        root.clipChildren = true
+        val seniGaleri = Rupa.seni(this, R.drawable.art_gal)
+        if (resources.displayMetrics.heightPixels / resources.displayMetrics.density >= 600) root.addView(seniGaleri, lp(-1, d(120)))
         if (!izinMedia()) {
             val k = kartu()
             text("Pixora butuh izin membaca foto dan video agar bisa menampilkan galerimu di sini.", 14f, gelap, k)
             button("Beri izin", true, k) { mintaIzin() }
-            button("Cari lewat berkas", false, k) { pick(if (filter == 2) "video/*" else "image/*", 1) }
+            button("Cari lewat berkas", false, k) { pick(if (filter == 2) "video/*" else "image/*", if (kode == 0) 1 else kode) }
             return
         }
         if (Build.VERSION.SDK_INT >= 34 && !izinPenuh()) {
@@ -1377,7 +1390,7 @@ class MainActivity : Activity(), wa.Events {
             button("Izinkan semua", false, k) { mintaIzin() }
         }
         val urut = intArrayOf(0, 2, 1)
-        chips(listOf("Semua", "Video", "Foto"), urut.indexOf(filter)) { galeriFilter = urut[it]; terapGrid() }
+        if (kode == 0) chips(listOf("Semua", "Video", "Foto"), urut.indexOf(filter)) { galeriFilter = urut[it]; terapGrid() }
         val sisi = (resources.displayMetrics.widthPixels - d(36) - 2 * d(4)) / 3
         val adp = GaleriAdapter(this, emptyList(), sisi)
         gridAdapter = adp
@@ -1387,7 +1400,24 @@ class MainActivity : Activity(), wa.Events {
             selector = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
             adapter = adp
             isVerticalScrollBarEnabled = false
-            setOnItemClickListener { _, v, pos, _ -> val it = adp.data[pos]; adp.tandai(v) { mulaiMedia(it.uri, it.video) } }
+            setOnItemClickListener { _, v, pos, _ -> val it = adp.data[pos]; adp.tandai(v) {
+                if (kode == 0) mulaiMedia(it.uri, it.video) else { naikFps(); onActivityResult(kode, RESULT_OK, Intent().setData(it.uri)) }
+            } }
+            // ilustrasi mengecil halus saat daftar digulir, dan kembali saat di puncak
+            var kecil = false
+            setOnScrollListener(object : android.widget.AbsListView.OnScrollListener {
+                override fun onScrollStateChanged(v: android.widget.AbsListView?, s: Int) {}
+                override fun onScroll(v: android.widget.AbsListView, awal: Int, tampak: Int, total: Int) {
+                    if (seniGaleri.parent == null || total <= 15) return
+                    val diPuncak = awal == 0 && (v.getChildAt(0)?.top ?: 0) >= -d(8)
+                    if (diPuncak != kecil) return
+                    kecil = !diPuncak
+                    val a = ValueAnimator.ofInt(seniGaleri.layoutParams.height, if (kecil) 0 else d(120))
+                    a.duration = 260; a.interpolator = mulus
+                    a.addUpdateListener { n -> val h = n.animatedValue as Int; seniGaleri.layoutParams.height = h; seniGaleri.alpha = h / d(120).toFloat(); seniGaleri.requestLayout() }
+                    a.start(); anims.add(a)
+                }
+            })
         }
         root.addView(grid, lp(-1, 0, 1f).apply { topMargin = d(8) })
         kosongTv = text("Memuat galeri...", 13f, redup)
@@ -1395,8 +1425,8 @@ class MainActivity : Activity(), wa.Events {
             val data = GaleriData.muat(this)
             runOnUiThread { if (layar == 5) { galeriData = data; terapGrid() } }
         }
-        if (layar == 5 && izinMedia()) root.addView(Rupa.barisPilih(this, R.drawable.nav_galeri, "Cari lewat berkas", "Video atau foto dari folder lain") {
-            pick(when (galeriFilter) { 2 -> "video/*"; 1 -> "image/*"; else -> "*/*" }, 1)
+        if (layar == 5 && izinMedia()) root.addView(Rupa.barisPilih(this, R.drawable.nav_galeri, "Cari lewat berkas", if (kode == 0) "Video atau foto dari folder lain" else "Video dari folder lain") {
+            pick(when (galeriFilter) { 2 -> "video/*"; 1 -> "image/*"; else -> "*/*" }, if (kode == 0) 1 else kode)
         }, lp(-1, -2).apply { topMargin = d(8) })
     }
 
@@ -2168,17 +2198,29 @@ class MainActivity : Activity(), wa.Events {
     private fun tutupHasil() { layarHasil?.let { isi.removeView(it) }; layarHasil = null }
 
     /** "Video siap dibagikan": muncul setelah diproses, sebelum dikirim. Semua angka dibaca dari berkas hasil. */
+    /** Cuplikan dari tengah video: frame detik ke-0 sering hitam. */
+    private fun frameTengah(buka: (MediaMetadataRetriever) -> Unit): Bitmap? {
+        val r = MediaMetadataRetriever()
+        return try {
+            buka(r)
+            val ms = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+            val b = r.getFrameAtTime(ms * 500L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC) ?: r.getFrameAtTime(0)
+            b?.let { val s = 720f / maxOf(it.width, it.height); if (s < 1f) Bitmap.createScaledBitmap(it, (it.width * s).toInt(), (it.height * s).toInt(), true) else it }
+        } catch (e: Throwable) { null } finally { try { r.release() } catch (e: Throwable) {} }
+    }
+
     private fun tampilHasil() {
         val f = out ?: return
         tutupHasil()
+        player?.pause(); pemutarHasil?.pause(); pemutarAsli?.pause()
         val asli: Bitmap?; var jadi: Bitmap? = null
         var rincian = ""
         if (isVideo) {
-            asli = videoFrame
+            asli = media?.let { frameTengah { r -> r.setDataSource(this, it) } } ?: videoFrame
+            jadi = frameTengah { r -> r.setDataSource(f.absolutePath) }
             try {
                 val r = MediaMetadataRetriever()
                 r.setDataSource(f.absolutePath)
-                jadi = r.getFrameAtTime(0)
                 var w = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toInt() ?: 0
                 var h = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toInt() ?: 0
                 val rot = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toInt() ?: 0
@@ -2202,7 +2244,17 @@ class MainActivity : Activity(), wa.Events {
         kol.addView(kepala, lp(-1, -2))
         kol.addView(Rupa.seni(this, R.drawable.art_done), lp(d(110), d(110)))
         val a = asli; val j = jadi
-        if (a != null && j != null) kol.addView(KBandingGambar(this, a, j), lp(-1, d(200)))
+        val kotakHasil = FrameLayout(this)
+        fun putarHasil() { kotakHasil.removeAllViews(); kotakHasil.addView(KPutarHasil(this, f), FrameLayout.LayoutParams(-1, -1)) }
+        if (a != null && j != null) kotakHasil.addView(KBandingGambar(this, a, j), FrameLayout.LayoutParams(-1, -1))
+        if (isVideo) {
+            kotakHasil.addView(TextView(this).apply {
+                text = "\u25B6  Putar hasil"; textSize = 13f; typeface = Rupa.tebal; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+                setPadding(d(18), 0, d(18), 0); background = bulat(Color.argb(190, 7, 18, 74), 22)
+                setOnClickListener { putarHasil() }
+            }, FrameLayout.LayoutParams(-2, d(44), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = d(10) })
+        }
+        if (isVideo || (a != null && j != null)) kol.addView(kotakHasil, lp(-1, d(220)))
         val k = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = KacaDrawable(this@MainActivity, 20f); setPadding(d(14), d(12), d(14), d(12)) }
         k.addView(TextView(this).apply { text = "Siap dikirim"; textSize = 15f; typeface = Rupa.tebal; setTextColor(gelap) })
         k.addView(TextView(this).apply { text = rincian; textSize = 13f; typeface = Rupa.biasa; setTextColor(redup) })
@@ -2219,7 +2271,7 @@ class MainActivity : Activity(), wa.Events {
         kol.addView(et, lp(-1, -2).apply { topMargin = d(8) })
         button("Kirim ke Status", true, kol, 0f, Ikon.KIRIM) { val cap = et.text.toString(); tutupHasil(); send(cap) }
         val baris = LinearLayout(this)
-        button("Pratinjau", false, baris, 1f, Ikon.MAIN) { tutupHasil(); if (isVideo) pratinjauPenuh() }
+        if (isVideo) button("Pratinjau", false, baris, 1f, Ikon.MAIN) { putarHasil() }
         button("Simpan", false, baris, 1f, Ikon.UNDUH) { simpanKeGaleri() }
         kol.addView(baris, lp(-1, -2))
         val s = ScrollView(this).apply { setBackgroundColor(Tema.ink0); isClickable = true; isVerticalScrollBarEnabled = false; addView(kol) }

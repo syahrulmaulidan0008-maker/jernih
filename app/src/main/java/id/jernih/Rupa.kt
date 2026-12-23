@@ -128,3 +128,114 @@ class KGerak(ctx: Context, private val gerak: Int, diam: Int) : ImageView(ctx) {
         } catch (e: Throwable) { /* tetap gambar diam */ }
     }
 }
+
+/**
+ * Video ikon di beranda, diputar decoder perangkat keras. Latar videonya putih; dilebur dengan DARKEN
+ * sehingga putihnya mengikuti warna latar aplikasi. Hanya diputar bila tidak ada ekspor atau unggah berjalan.
+ */
+class KVideoIkon(ctx: Context, private val video: Int, poster: Int) : FrameLayout(ctx), TextureView.SurfaceTextureListener {
+    private var pemutar: MediaPlayer? = null
+    private var permukaan: Surface? = null
+    private val diam = Rupa.seni(ctx, poster)
+    private val tekstur = TextureView(ctx)
+
+    init {
+        tekstur.surfaceTextureListener = this
+        addView(tekstur, LayoutParams(-1, -1))
+        addView(diam, LayoutParams(-1, -1))
+        setLayerType(View.LAYER_TYPE_HARDWARE, Paint().apply { xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DARKEN) })
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+    }
+
+    override fun onSurfaceTextureAvailable(s: SurfaceTexture, w: Int, h: Int) {
+        if (Kirim.aktif || FpsKerja.aktif) return
+        try {
+            val sf = Surface(s); permukaan = sf
+            val p = MediaPlayer(); pemutar = p
+            resources.openRawResourceFd(video).use { p.setDataSource(it.fileDescriptor, it.startOffset, it.length) }
+            p.setSurface(sf); p.isLooping = true; p.setVolume(0f, 0f)
+            p.setOnInfoListener { _, apa, _ -> if (apa == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) diam.visibility = View.INVISIBLE; false }
+            p.setOnErrorListener { _, _, _ -> lepas(); true }
+            p.setOnPreparedListener { if (pemutar === it) it.start() }
+            p.prepareAsync()
+        } catch (e: Throwable) { lepas() }
+    }
+
+    private fun lepas() {
+        try { pemutar?.release() } catch (e: Throwable) {}
+        pemutar = null; permukaan?.release(); permukaan = null
+        diam.visibility = View.VISIBLE
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        try { if (visibility == View.VISIBLE) pemutar?.start() else pemutar?.pause() } catch (e: Throwable) {}
+    }
+
+    override fun onSurfaceTextureSizeChanged(s: SurfaceTexture, w: Int, h: Int) {}
+    override fun onSurfaceTextureDestroyed(s: SurfaceTexture): Boolean { lepas(); return true }
+    override fun onSurfaceTextureUpdated(s: SurfaceTexture) {}
+}
+
+/** Memutar berkas hasil (dengan suara) di dalam kotak perbandingan. Ketuk untuk jeda atau lanjut. */
+class KPutarHasil(ctx: Context, private val berkas: java.io.File) : FrameLayout(ctx), TextureView.SurfaceTextureListener {
+    private var pemutar: MediaPlayer? = null
+    private var permukaan: Surface? = null
+    private var siap = false
+    private val tekstur = TextureView(ctx)
+    private val pesan = TextView(ctx).apply {
+        setTextColor(android.graphics.Color.WHITE); textSize = 14f; typeface = Rupa.tebal; gravity = android.view.Gravity.CENTER; text = "Memuat hasil..."
+    }
+
+    init {
+        background = android.graphics.drawable.GradientDrawable().apply { setColor(android.graphics.Color.BLACK); cornerRadius = 20f * resources.displayMetrics.density }
+        clipToOutline = true
+        tekstur.surfaceTextureListener = this
+        addView(tekstur, LayoutParams(-1, -1, android.view.Gravity.CENTER))
+        addView(pesan, LayoutParams(-1, -1))
+        contentDescription = "Video hasil. Ketuk untuk jeda atau lanjut."
+        setOnClickListener {
+            val p = pemutar ?: return@setOnClickListener
+            if (!siap) return@setOnClickListener
+            if (p.isPlaying) { p.pause(); pesan.text = "\u25B6  Ketuk untuk lanjut"; pesan.visibility = View.VISIBLE }
+            else { p.start(); pesan.visibility = View.GONE }
+        }
+    }
+
+    private fun gagal() {
+        lepas(); pesan.text = "Hasil tidak bisa diputar di sini.\nSimpan lalu buka dari galeri."; pesan.visibility = View.VISIBLE
+    }
+
+    override fun onSurfaceTextureAvailable(s: SurfaceTexture, w: Int, h: Int) {
+        try {
+            val sf = Surface(s); permukaan = sf
+            val p = MediaPlayer(); pemutar = p
+            p.setDataSource(berkas.absolutePath); p.setSurface(sf); p.isLooping = true
+            p.setOnVideoSizeChangedListener { _, vw, vh -> pasUkuran(vw, vh) }
+            p.setOnErrorListener { _, _, _ -> gagal(); true }
+            p.setOnPreparedListener { if (pemutar === it) { siap = true; pesan.visibility = View.GONE; it.start() } }
+            p.prepareAsync()
+        } catch (e: Throwable) { gagal() }
+    }
+
+    private fun pasUkuran(vw: Int, vh: Int) {
+        if (vw <= 0 || vh <= 0 || width <= 0 || height <= 0) return
+        val s = minOf(width.toFloat() / vw, height.toFloat() / vh)
+        tekstur.layoutParams = LayoutParams((vw * s).toInt(), (vh * s).toInt(), android.view.Gravity.CENTER)
+    }
+
+    private fun lepas() {
+        siap = false
+        try { pemutar?.release() } catch (e: Throwable) {}
+        pemutar = null; permukaan?.release(); permukaan = null
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (visibility != View.VISIBLE && siap) try { pemutar?.pause(); pesan.text = "\u25B6  Ketuk untuk lanjut"; pesan.visibility = View.VISIBLE } catch (e: Throwable) {}
+    }
+
+    override fun onSurfaceTextureSizeChanged(s: SurfaceTexture, w: Int, h: Int) {}
+    override fun onSurfaceTextureDestroyed(s: SurfaceTexture): Boolean { lepas(); return true }
+    override fun onSurfaceTextureUpdated(s: SurfaceTexture) {}
+}

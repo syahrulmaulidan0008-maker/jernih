@@ -125,7 +125,7 @@ class GaleriAdapter(private val ctx: Context, var data: List<ItemGaleri>, privat
         if (v == null) {
             sel = FrameLayout(ctx)
             sel.layoutParams = AbsListView.LayoutParams(sisi, sisi)
-            sel.background = GradientDrawable().apply { setColor(Color.parseColor("#16213F")); cornerRadius = 16f * dens }
+            sel.background = GradientDrawable().apply { setColor(Color.parseColor("#E1E9FB")); cornerRadius = 16f * dens }
             val iv = ImageView(ctx).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
             sel.addView(iv, FrameLayout.LayoutParams(-1, -1))
             val lb = TextView(ctx).apply {
@@ -147,7 +147,7 @@ class GaleriAdapter(private val ctx: Context, var data: List<ItemGaleri>, privat
         cek.alpha = 0f; cek.scaleX = 0.4f; cek.scaleY = 0.4f
         if (sudah.add(p)) {
             sel.alpha = 0f; sel.scaleX = 0.88f; sel.scaleY = 0.88f
-            sel.animate().alpha(1f).scaleX(1f).scaleY(1f).setStartDelay((p % 12) * 35L).setDuration(380).setInterpolator(DecelerateInterpolator()).start()
+            sel.animate().alpha(1f).scaleX(1f).scaleY(1f).setStartDelay((p % 3) * 40L).setDuration(320).setInterpolator(DecelerateInterpolator()).start()
         }
         val iv = sel.getChildAt(0) as ImageView
         val lb = sel.getChildAt(1) as TextView
@@ -158,7 +158,7 @@ class GaleriAdapter(private val ctx: Context, var data: List<ItemGaleri>, privat
         iv.setImageDrawable(null)
         ex.execute {
             val b = GaleriData.thumb(ctx, item)
-            ui.post { if (iv.tag == key) iv.setImageBitmap(b) }
+            ui.post { if (iv.tag == key) { iv.setImageBitmap(b); iv.alpha = 0f; iv.animate().alpha(1f).setDuration(260).start() } }
         }
         return sel
     }

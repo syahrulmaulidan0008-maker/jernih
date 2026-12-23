@@ -1093,14 +1093,14 @@ class KNavBar(ctx: Context, private val item: List<Pair<Ikon, String>>, aktif: I
         }
         rect.set(kiri, atas, kanan, bawah)
         gambarBuram(c, rect)
-        cat.color = Color.argb(178, 255, 255, 255); c.drawRoundRect(rect, rr, rr, cat)
+        cat.color = Color.argb(238, 255, 255, 255); c.drawRoundRect(rect, rr, rr, cat)
         cat.style = Paint.Style.STROKE; cat.strokeWidth = ctx().dp(1f); cat.color = Tema.tepiRedup; c.drawRoundRect(rect, rr, rr, cat)
         val iw = (kanan - kiri) / item.size
         cat.style = Paint.Style.FILL
         val lebarTekan = if (tekanIdx >= 0) ctx().dp(2f) else 0f
         rect.set(kiri + pos * iw + ctx().dp(6f) + lebarTekan, atas + ctx().dp(7f) + lebarTekan, kiri + (pos + 1) * iw - ctx().dp(6f) - lebarTekan, bawah - ctx().dp(7f) - lebarTekan)
-        for (i in 4 downTo 1) {
-            val g = ctx().dp(1.8f * i); cat.color = Tema.alpha(Tema.aksenTerang, 0.045f)
+        for (i in 2 downTo 1) {
+            val g = ctx().dp(1.5f * i); cat.color = Tema.alpha(Tema.aksenTerang, 0.045f)
             c.drawRoundRect(rect.left - g, rect.top - g, rect.right + g, rect.bottom + g, rect.height() / 2f + g, rect.height() / 2f + g, cat)
         }
         cat.shader = LinearGradient(0f, rect.top, 0f, rect.bottom, Color.parseColor("#F4F8FF"), Color.parseColor("#C4D8FF"), Shader.TileMode.CLAMP)
@@ -1112,10 +1112,6 @@ class KNavBar(ctx: Context, private val item: List<Pair<Ikon, String>>, aktif: I
             val loncat = if (i == aktif) sin(Math.PI * lompat).toFloat() else 0f
             val cx0 = cx; val cy = atas + ctx().dp(26f) - ctx().dp(3f) * loncat
             val s = ctx().dp(13f) * (1f + 0.14f * t + 0.18f * loncat)
-            if (t > 0f) {
-                cat.color = Tema.alpha(Tema.aksenTerang, 0.14f * t); c.drawCircle(cx0, cy, s * 1.25f, cat)
-                cat.color = Tema.alpha(Tema.aksenTerang, 0.14f * t); c.drawCircle(cx0, cy, s * 0.95f, cat)
-            }
             kotak.set(cx0 - s, cy - s, cx0 + s, cy + s)
             catGbr.colorFilter = if (t < 0.5f) kelabu else null
             catGbr.alpha = (150 + 105 * t).toInt()
