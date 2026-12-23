@@ -320,7 +320,7 @@ class MainActivity : Activity(), wa.Events {
                 tb.setOnClickListener { aksiKembali() }
                 bar.addView(tb, lp(d(44), d(44)).apply { rightMargin = d(12) })
             }
-            bar.addView(TextView(this).apply { text = title; textSize = if (resources.configuration.screenWidthDp < 400) 18.5f else 21f; setTextColor(gelap); typeface = Rupa.tebal; maxLines = 1; ellipsize = TextUtils.TruncateAt.END }, lp(0, -2, 1f))
+            bar.addView(TextView(this).apply { text = title; textSize = if (resources.configuration.screenWidthDp < 400) 18.5f else 21f; val tv = this; post { val lebar = tv.width - tv.paddingLeft - tv.paddingRight; val perlu = tv.paint.measureText(title); if (lebar > 0 && perlu > lebar) tv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, tv.textSize * lebar / perlu * 0.98f) }; setTextColor(gelap); typeface = Rupa.tebal; maxLines = 1; ellipsize = TextUtils.TruncateAt.END }, lp(0, -2, 1f))
             bar.addView(Rupa.seni(this, R.drawable.logo), lp(d(36), d(36)))
             root.addView(bar, lp(-1, -2))
         }
