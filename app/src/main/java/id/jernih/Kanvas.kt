@@ -36,23 +36,23 @@ import kotlin.math.sin
 
 /** Warna dan ukuran dasar desain Pixora ("Aurora Studio"). Semua komponen di file ini digambar dengan Canvas. */
 object Tema {
-    val ink0 = Color.parseColor("#F4F8FF")
-    val ink1 = Color.parseColor("#EAF2FF")
-    val aksen = Color.parseColor("#246BFD")
-    val aksenTerang = Color.parseColor("#4B8DFF")
+    val ink0 = Color.parseColor("#EEF3FF")
+    val ink1 = Color.parseColor("#E4ECFF")
+    val aksen = Color.parseColor("#0758F8")
+    val aksenTerang = Color.parseColor("#2F78FF")
     val sian = Color.parseColor("#16B9D5")
     val hangat = Color.parseColor("#F4B86A")
-    val teks = Color.parseColor("#14264F")
-    val teks2 = Color.parseColor("#52678F")
-    val teks3 = Color.parseColor("#7486A7")
+    val teks = Color.parseColor("#07124A")
+    val teks2 = Color.parseColor("#3B4A7C")
+    val teks3 = Color.parseColor("#6A78A3")
     val bagus = Color.parseColor("#159B75")
     val cukup = Color.parseColor("#C58A19")
     val rendah = Color.parseColor("#D94B58")
     val jalur = Color.parseColor("#D9E6FA")
-    val kaca = Color.argb(238, 255, 255, 255)
-    val kacaKuat = Color.argb(248, 255, 255, 255)
-    val tepi = Color.argb(100, 93, 137, 205)
-    val tepiRedup = Color.argb(55, 93, 137, 205)
+    val kaca = Color.argb(178, 255, 255, 255)
+    val kacaKuat = Color.argb(232, 255, 255, 255)
+    val tepi = Color.argb(255, 255, 255, 255)
+    val tepiRedup = Color.argb(70, 93, 137, 205)
 
     fun warnaSkor(skor: Int): Int = when {
         skor >= 85 -> sian
@@ -98,11 +98,11 @@ class AuroraView(ctx: Context) : View(ctx) {
         RadialGradient(0f, 0f, r, Tema.alpha(warna, a), Tema.alpha(warna, 0f), Shader.TileMode.CLAMP)
 
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
-        bg = LinearGradient(0f, 0f, 0f, h.toFloat(), intArrayOf(Color.parseColor("#FFFFFF"), Color.parseColor("#F4F8FF"), Color.parseColor("#E6F0FF")), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
+        bg = LinearGradient(0f, 0f, 0f, h.toFloat(), intArrayOf(Tema.ink0, Tema.ink0, Tema.ink0), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
         val r = max(w, h).toFloat()
-        radius = floatArrayOf(r * 0.46f, r * 0.50f, r * 0.30f)
+        radius = floatArrayOf(r * 0.20f, r * 0.30f, r * 0.12f)
         shaders = arrayOf(
-            cahaya(Tema.aksenTerang, 0.26f, radius[0]),
+            cahaya(Tema.aksenTerang, 0.40f, radius[0]),
             cahaya(Color.parseColor("#9CCBFF"), 0.40f, radius[1]),
             cahaya(Tema.sian, 0.10f, radius[2])
         )
@@ -243,7 +243,7 @@ class KButton(ctx: Context, var gaya: Gaya = Gaya.UTAMA, var ikon: Ikon? = null)
     var text: CharSequence = ""
         set(v) { field = v; invalidate() }
     private val cat = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val huruf = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.DEFAULT_BOLD; textSize = ctx.dp(16f) }
+    private val huruf = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Rupa.tebal; textSize = ctx.dp(16f) }
     private val garisIkon = GambarIkon.cat(ctx, Color.WHITE, 2f)
     private val rect = RectF()
     private var tekan = 0f
@@ -285,12 +285,21 @@ class KButton(ctx: Context, var gaya: Gaya = Gaya.UTAMA, var ikon: Ikon? = null)
                 // Setelah cat.color di atas, alpha paint tinggal ~20%: wajib dikembalikan sebelum menggambar shader,
                 // kalau tidak tombol utama tampak pucat seperti nonaktif.
                 cat.alpha = if (isEnabled) 255 else 110
-                cat.shader = LinearGradient(0f, rect.top, 0f, rect.bottom, Tema.aksenTerang, Tema.aksen, Shader.TileMode.CLAMP)
+                cat.shader = LinearGradient(0f, rect.top, 0f, rect.bottom, Color.parseColor("#1F6BFF"), Color.parseColor("#0046E0"), Shader.TileMode.CLAMP)
                 c.drawRoundRect(rect, rr, rr, cat)
                 cat.alpha = 255
                 cat.shader = LinearGradient(0f, rect.top, 0f, rect.centerY(), Color.argb(80, 255, 255, 255), Color.argb(0, 255, 255, 255), Shader.TileMode.CLAMP)
                 c.drawRoundRect(rect, rr, rr, cat)
                 cat.shader = null
+                if (w > ctx().dp(260f)) {
+                    val r = rect.height() / 2f - ctx().dp(6f); val px = rect.right - ctx().dp(6f) - r; val py = rect.centerY()
+                    cat.color = Color.WHITE; if (!isEnabled) cat.alpha = 120
+                    c.drawCircle(px, py, r, cat)
+                    cat.style = Paint.Style.STROKE; cat.strokeWidth = ctx().dp(2.4f); cat.strokeCap = Paint.Cap.ROUND; cat.color = Tema.aksen
+                    val u = ctx().dp(5f)
+                    c.drawLine(px - u * 0.45f, py - u, px + u * 0.55f, py, cat); c.drawLine(px + u * 0.55f, py, px - u * 0.45f, py + u, cat)
+                    cat.style = Paint.Style.FILL; cat.strokeCap = Paint.Cap.BUTT
+                }
             }
             Gaya.KACA, Gaya.BAHAYA -> {
                 cat.style = Paint.Style.FILL; cat.color = Color.WHITE; if (!isEnabled) cat.alpha = 120
@@ -348,7 +357,7 @@ class KButton(ctx: Context, var gaya: Gaya = Gaya.UTAMA, var ikon: Ikon? = null)
 class KChips(ctx: Context, private val label: List<String>, pilih: Int, private val onPick: (Int) -> Unit, private val bungkus: Boolean = false) : View(ctx) {
     var terpilih = pilih
         private set
-    private val huruf = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.DEFAULT_BOLD; textSize = ctx.dp(13.5f) }
+    private val huruf = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Rupa.tebal; textSize = ctx.dp(13.5f) }
     private val cat = Paint(Paint.ANTI_ALIAS_FLAG)
     private val kiri = FloatArray(label.size)
     private val baris = FloatArray(label.size)
@@ -446,7 +455,7 @@ class KChips(ctx: Context, private val label: List<String>, pilih: Int, private 
 class KTab(ctx: Context, private val label: List<String>, pilih: Int, private val onPick: (Int) -> Unit) : View(ctx) {
     private var aktif = pilih
     private var pos = pilih.toFloat()
-    private val huruf = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.DEFAULT_BOLD; textSize = ctx.dp(14f) }
+    private val huruf = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Rupa.tebal; textSize = ctx.dp(14f) }
     private val cat = Paint(Paint.ANTI_ALIAS_FLAG)
     private val rect = RectF()
     private val anim = ValueAnimator()
@@ -604,7 +613,7 @@ class KBandingVideo(ctx: Context) : View(ctx) {
     private fun adaVideo() = rectVideo.width() > 1f && rectVideo.height() > 1f
 
     private fun kapsul(c: Canvas, teks: String, kiri: Float, kanan: Boolean, bg: Int, fg: Int): Float {
-        tp.typeface = Typeface.DEFAULT_BOLD; tp.textSize = context.dp(10.5f); tp.letterSpacing = 0.06f; tp.color = fg
+        tp.typeface = Rupa.tebal; tp.textSize = context.dp(10.5f); tp.letterSpacing = 0.06f; tp.color = fg
         val w = tp.measureText(teks) + context.dp(26f)
         val x = if (kanan) kiri - w else kiri
         rect.set(x, context.dp(12f), x + w, context.dp(36f))
@@ -641,7 +650,7 @@ class KBandingVideo(ctx: Context) : View(ctx) {
         val wKiri = kapsul(c, labelKiri, context.dp(12f), false, Color.argb(235, 255, 255, 255), Tema.teks)
         val wKanan = kapsul(c, labelKanan, w - context.dp(12f), true, Tema.aksen, Color.WHITE)
         if (lencanaTeks.isNotEmpty()) {
-            tp.typeface = Typeface.DEFAULT_BOLD; tp.textSize = context.dp(11.5f); tp.color = Tema.teks
+            tp.typeface = Rupa.tebal; tp.textSize = context.dp(11.5f); tp.color = Tema.teks
             val maksLebar = w - context.dp(24f)
             val teks = TextUtils.ellipsize(lencanaTeks, tp, maksLebar - context.dp(36f), TextUtils.TruncateAt.END).toString()
             val lw = tp.measureText(teks) + context.dp(36f)
@@ -668,7 +677,7 @@ class KBandingVideo(ctx: Context) : View(ctx) {
             }
             cat.color = Color.WHITE; c.drawCircle(xp, ty, context.dp(8f), cat)
             cat.color = Tema.aksen; c.drawCircle(xp, ty, context.dp(3.4f), cat)
-            tp.typeface = Typeface.DEFAULT_BOLD; tp.textSize = context.dp(11f); tp.color = Color.WHITE
+            tp.typeface = Rupa.tebal; tp.textSize = context.dp(11f); tp.color = Color.WHITE
             c.drawText(fmt(posMs), xl, ty - context.dp(14f), tp)
             tp.textAlign = Paint.Align.RIGHT; tp.color = Color.argb(200, 255, 255, 255)
             c.drawText(fmt(durMs), xr, ty - context.dp(14f), tp); tp.textAlign = Paint.Align.LEFT
@@ -754,7 +763,7 @@ class KRingkasan(ctx: Context) : View(ctx) {
 
     override fun onDraw(c: Canvas) {
         val w = width.toFloat()
-        tp.typeface = Typeface.DEFAULT_BOLD; tp.textSize = context.dp(12f)
+        tp.typeface = Rupa.tebal; tp.textSize = context.dp(12f)
         val lebarPil = tp.measureText(kualitas) + context.dp(40f)
         rect.set(0f, 0f, lebarPil, context.dp(26f))
         cat.style = Paint.Style.FILL; cat.shader = null; cat.color = Tema.alpha(warna, 0.16f)
@@ -768,7 +777,7 @@ class KRingkasan(ctx: Context) : View(ctx) {
             val x = (i % 2) * (kw + gap); val y = context.dp(38f) + (i / 2) * (kh + context.dp(8f))
             rect.set(x, y, x + kw, y + kh)
             cat.color = Tema.alpha(Tema.aksen, 0.06f); c.drawRoundRect(rect, context.dp(14f), context.dp(14f), cat)
-            tp.typeface = Typeface.DEFAULT_BOLD; tp.textSize = context.dp(9.5f); tp.letterSpacing = 0.08f; tp.color = Tema.teks3
+            tp.typeface = Rupa.tebal; tp.textSize = context.dp(9.5f); tp.letterSpacing = 0.08f; tp.color = Tema.teks3
             c.drawText(TextUtils.ellipsize(s.label.uppercase(), tp, kw - context.dp(24f), TextUtils.TruncateAt.END).toString(), x + context.dp(12f), y + context.dp(17f), tp)
             tp.letterSpacing = 0f; tp.textSize = context.dp(16f); tp.color = Tema.teks
             c.drawText(TextUtils.ellipsize(s.nilai, tp, kw - context.dp(24f), TextUtils.TruncateAt.END).toString(), x + context.dp(12f), y + context.dp(37f), tp)
@@ -784,6 +793,8 @@ class KRingkasan(ctx: Context) : View(ctx) {
  * dan tombol Batal. Menelan semua sentuhan supaya pratinjau di belakangnya tidak ikut bereaksi.
  */
 class KProses(ctx: Context) : View(ctx) {
+    private val seniProses = BitmapFactory.decodeResource(ctx.resources, R.drawable.art_proc)
+    private val catSeni = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     var judul = "Menjernihkan video"
     private var persen = -1
     private var tahap = ""
@@ -826,14 +837,14 @@ class KProses(ctx: Context) : View(ctx) {
         cat.style = Paint.Style.FILL
         y += context.dp(24f)
         val icy = y + context.dp(22f)
-        cat.color = Tema.alpha(Tema.aksen, 0.10f); c.drawCircle(cx, icy, context.dp(22f), cat)
         cat.style = Paint.Style.STROKE; cat.strokeWidth = context.dp(3f); cat.strokeCap = Paint.Cap.ROUND; cat.color = Tema.aksen
         rect.set(cx - context.dp(26f), icy - context.dp(26f), cx + context.dp(26f), icy + context.dp(26f))
         c.drawArc(rect, sudut, 90f, false, cat)
         cat.style = Paint.Style.FILL
-        GambarIkon.gambar(c, Ikon.KILAT, cx, icy, context.dp(20f), ikon)
+        rect.set(cx - context.dp(23f), icy - context.dp(23f), cx + context.dp(23f), icy + context.dp(23f))
+        c.drawBitmap(seniProses, null, rect, catSeni)
         y += context.dp(44f) + context.dp(12f)
-        tp.typeface = Typeface.DEFAULT_BOLD; tp.textSize = context.dp(17f); tp.color = Tema.teks; tp.textAlign = Paint.Align.CENTER
+        tp.typeface = Rupa.tebal; tp.textSize = context.dp(17f); tp.color = Tema.teks; tp.textAlign = Paint.Align.CENTER
         c.drawText(judul, cx, y + context.dp(17f), tp)
         y += context.dp(24f)
         if (adaPersen) {
@@ -853,7 +864,7 @@ class KProses(ctx: Context) : View(ctx) {
         c.save(); c.translate(x0 + context.dp(22f), y); tTahap.draw(c); c.restore()
         y += tTahap.height
         if (sisa.isNotEmpty()) {
-            tp.typeface = Typeface.DEFAULT_BOLD; tp.textSize = context.dp(12f); tp.color = Tema.teks
+            tp.typeface = Rupa.tebal; tp.textSize = context.dp(12f); tp.color = Tema.teks
             c.drawText(sisa, cx, y + context.dp(16f), tp); y += context.dp(22f)
         }
         y += context.dp(10f)
@@ -866,7 +877,7 @@ class KProses(ctx: Context) : View(ctx) {
         cat.style = Paint.Style.FILL; cat.color = Color.WHITE; c.drawRoundRect(rectBatal, context.dp(20f), context.dp(20f), cat)
         cat.style = Paint.Style.STROKE; cat.strokeWidth = context.dp(1.2f); cat.color = Tema.alpha(Tema.rendah, 0.5f); c.drawRoundRect(rectBatal, context.dp(20f), context.dp(20f), cat)
         cat.style = Paint.Style.FILL
-        tp.typeface = Typeface.DEFAULT_BOLD; tp.textSize = context.dp(14f); tp.color = Tema.rendah; tp.textAlign = Paint.Align.CENTER
+        tp.typeface = Rupa.tebal; tp.textSize = context.dp(14f); tp.color = Tema.rendah; tp.textAlign = Paint.Align.CENTER
         val fm = tp.fontMetrics
         c.drawText("Batal", rectBatal.centerX(), rectBatal.centerY() - (fm.ascent + fm.descent) / 2f, tp)
         tp.textAlign = Paint.Align.LEFT
@@ -885,7 +896,7 @@ class KPill(ctx: Context) : View(ctx) {
     var hidup = false
         set(v) { field = v; invalidate() }
     private var denyut = 0f
-    private val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.DEFAULT_BOLD; textSize = ctx.dp(12f); color = Tema.teks }
+    private val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Rupa.tebal; textSize = ctx.dp(12f); color = Tema.teks }
     private val cat = Paint(Paint.ANTI_ALIAS_FLAG)
     private val anim = ValueAnimator.ofFloat(0f, 1f).apply {
         duration = 1500; repeatCount = ValueAnimator.INFINITE
@@ -1036,14 +1047,14 @@ class KHero(ctx: Context, resId: Int) : View(ctx) {
         GambarIkon.gambar(c, Ikon.PANAH, x + context.dp(5f), cy, context.dp(12f), g)
         c.save(); c.scale(-1f, 1f, x, cy); GambarIkon.gambar(c, Ikon.PANAH, x + context.dp(5f), cy, context.dp(12f), g); c.restore()
         kapsul(c, "SEBELUM", context.dp(12f), context.dp(12f), Color.argb(235, 255, 255, 255), Tema.teks)
-        val tw = tp.apply { typeface = Typeface.DEFAULT_BOLD; textSize = context.dp(10.5f); letterSpacing = 0.08f }.measureText("SESUDAH")
+        val tw = tp.apply { typeface = Rupa.tebal; textSize = context.dp(10.5f); letterSpacing = 0.08f }.measureText("SESUDAH")
         kapsul(c, "SESUDAH", w - context.dp(12f) - tw - context.dp(24f), context.dp(12f), Tema.aksen, Color.WHITE)
         tp.letterSpacing = 0f
         c.restore()
     }
 
     private fun kapsul(c: Canvas, s: String, x: Float, y: Float, bg: Int, fg: Int) {
-        tp.typeface = Typeface.DEFAULT_BOLD; tp.textSize = context.dp(10.5f); tp.letterSpacing = 0.08f
+        tp.typeface = Rupa.tebal; tp.textSize = context.dp(10.5f); tp.letterSpacing = 0.08f
         val w = tp.measureText(s)
         cat.style = Paint.Style.FILL; cat.shader = null; cat.color = bg
         c.drawRoundRect(x, y, x + w + context.dp(24f), y + context.dp(26f), context.dp(13f), context.dp(13f), cat)
@@ -1073,13 +1084,18 @@ class KNavBar(ctx: Context, private val item: List<Pair<Ikon, String>>, aktif: I
     private var pos = aktif.toFloat()
     private var lompat = 0f
     private val cat = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val huruf = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.DEFAULT_BOLD; textSize = ctx.dp(11f); textAlign = Paint.Align.CENTER }
+    private val huruf = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Rupa.tebal; textSize = ctx.dp(11f); textAlign = Paint.Align.CENTER }
     private val garis = GambarIkon.cat(ctx, Tema.teks2, 2f)
     private val rect = RectF()
     private val animPos = ValueAnimator()
     private val animLompat = ValueAnimator.ofFloat(0f, 1f).apply { duration = 380; addUpdateListener { lompat = it.animatedValue as Float; invalidate() } }
     private val warna = android.animation.ArgbEvaluator()
     private val tinggiBar = ctx.dp(68f)
+    private val gbr = intArrayOf(R.drawable.nav_home, R.drawable.nav_galeri, R.drawable.nav_status, R.drawable.nav_fps, R.drawable.nav_tentang)
+        .map { BitmapFactory.decodeResource(ctx.resources, it) }
+    private val catGbr = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val kelabu = android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix().apply { setSaturation(0f) })
+    private val kotak = RectF()
     private val sisi = ctx.dp(3f)
     private var tekanIdx = -1
 
@@ -1115,20 +1131,33 @@ class KNavBar(ctx: Context, private val item: List<Pair<Ikon, String>>, aktif: I
         cat.style = Paint.Style.FILL
         val lebarTekan = if (tekanIdx >= 0) ctx().dp(2f) else 0f
         rect.set(kiri + pos * iw + ctx().dp(6f) + lebarTekan, atas + ctx().dp(7f) + lebarTekan, kiri + (pos + 1) * iw - ctx().dp(6f) - lebarTekan, bawah - ctx().dp(7f) - lebarTekan)
-        cat.color = Tema.alpha(Tema.aksen, 0.13f); c.drawRoundRect(rect, rect.height() / 2f, rect.height() / 2f, cat)
+        for (i in 4 downTo 1) {
+            val g = ctx().dp(1.8f * i); cat.color = Tema.alpha(Tema.aksenTerang, 0.045f)
+            c.drawRoundRect(rect.left - g, rect.top - g, rect.right + g, rect.bottom + g, rect.height() / 2f + g, rect.height() / 2f + g, cat)
+        }
+        cat.shader = LinearGradient(0f, rect.top, 0f, rect.bottom, Color.parseColor("#F4F8FF"), Color.parseColor("#C4D8FF"), Shader.TileMode.CLAMP)
+        cat.color = Color.WHITE; c.drawRoundRect(rect, rect.height() / 2f, rect.height() / 2f, cat); cat.shader = null
         for (i in item.indices) {
             val t = 1f - min(1f, abs(pos - i))
             val col = warna.evaluate(t, Tema.teks2, Tema.aksen) as Int
             val cx = kiri + iw * i + iw / 2f
-            val dy = if (i == aktif) -ctx().dp(3f) * sin(Math.PI * lompat).toFloat() else 0f
-            val skala = 1f + 0.12f * t
-            c.save(); c.translate(cx, atas + ctx().dp(26f) + dy); c.scale(skala, skala)
-            garis.color = col
-            GambarIkon.gambar(c, item[i].first, 0f, 0f, ctx().dp(22f), garis)
-            c.restore()
+            val loncat = if (i == aktif) sin(Math.PI * lompat).toFloat() else 0f
+            val cx0 = cx; val cy = atas + ctx().dp(26f) - ctx().dp(3f) * loncat
+            val s = ctx().dp(13f) * (1f + 0.14f * t + 0.18f * loncat)
+            if (t > 0f) {
+                cat.color = Tema.alpha(Tema.aksenTerang, 0.14f * t); c.drawCircle(cx0, cy, s * 1.25f, cat)
+                cat.color = Tema.alpha(Tema.aksenTerang, 0.14f * t); c.drawCircle(cx0, cy, s * 0.95f, cat)
+            }
+            kotak.set(cx0 - s, cy - s, cx0 + s, cy + s)
+            catGbr.colorFilter = if (t < 0.5f) kelabu else null
+            catGbr.alpha = (150 + 105 * t).toInt()
+            c.drawBitmap(gbr[i], null, kotak, catGbr)
             huruf.color = col
+            val naik = if (i == aktif && animLompat.isRunning) 1f - min(1f, lompat * 1.6f) else 0f
+            huruf.alpha = (255 * (1f - naik)).toInt()
             val tx = TextUtils.ellipsize(item[i].second, huruf, iw - ctx().dp(12f), TextUtils.TruncateAt.END).toString()
-            c.drawText(tx, cx, atas + ctx().dp(55f), huruf)
+            c.drawText(tx, cx, atas + ctx().dp(55f) + ctx().dp(6f) * naik, huruf)
+            huruf.alpha = 255
         }
     }
 
@@ -1176,7 +1205,7 @@ class KTag(ctx: Context, private val label: String) : View(ctx) {
 /** Penunjuk langkah (Nomor, Kode, Selesai). */
 class KLangkah(ctx: Context, private val aktif: Int) : View(ctx) {
     private val nama = listOf("Nomor", "Kode", "Selesai")
-    private val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.DEFAULT_BOLD; textSize = ctx.dp(12f) }
+    private val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Rupa.tebal; textSize = ctx.dp(12f) }
     private val cat = Paint(Paint.ANTI_ALIAS_FLAG)
     override fun onMeasure(wm: Int, hm: Int) = setMeasuredDimension(MeasureSpec.getSize(wm), context.dp(30f).toInt())
     override fun onDraw(c: Canvas) {

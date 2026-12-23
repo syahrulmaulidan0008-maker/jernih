@@ -33,7 +33,7 @@ class ZoomCompareView(ctx: Context) : View(ctx) {
     private val garis = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; strokeWidth = dp(2f) }
     private val bayang = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(70, 0, 0, 0) }
     private val kapsul = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val huruf = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = dp(12f); typeface = Typeface.DEFAULT_BOLD }
+    private val huruf = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = dp(12f); typeface = Rupa.tebal }
     private val rect = RectF()
 
     init {

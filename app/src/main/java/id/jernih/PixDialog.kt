@@ -50,7 +50,7 @@ object PixDialog {
                 setPadding(dp(24f), dp(24f), dp(24f), dp(22f))
             }
             judul?.let {
-                kartu.addView(TextView(ctx).apply { text = it; textSize = 20f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Tema.teks) }, lpm(-1, -2))
+                kartu.addView(TextView(ctx).apply { text = it; textSize = 20f; typeface = Rupa.tebal; setTextColor(Tema.teks) }, lpm(-1, -2))
             }
             pesan?.let {
                 kartu.addView(TextView(ctx).apply { text = it; textSize = 15f; setTextColor(Tema.teks2); setLineSpacing(0f, 1.15f); setPadding(0, dp(10f), 0, 0) }, lpm(-1, -2))

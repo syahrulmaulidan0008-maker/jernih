@@ -214,6 +214,7 @@ class MainActivity : Activity(), wa.Events {
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
+        Rupa.muat(this)
         window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Tema.ink0))
         window.statusBarColor = Tema.ink0
         window.navigationBarColor = Tema.ink0
@@ -317,7 +318,7 @@ class MainActivity : Activity(), wa.Events {
                 tb.setOnClickListener { aksiKembali() }
                 bar.addView(tb, lp(d(44), d(44)).apply { rightMargin = d(12) })
             }
-            bar.addView(TextView(this).apply { text = title; textSize = 21f; setTextColor(gelap); typeface = Typeface.DEFAULT_BOLD; maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
+            bar.addView(TextView(this).apply { text = title; textSize = 21f; setTextColor(gelap); typeface = Rupa.tebal; maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
             root.addView(bar, lp(-1, -2))
         }
         if (withInfo) info = text("", 14f, redup)
@@ -326,6 +327,7 @@ class MainActivity : Activity(), wa.Events {
     }
 
     private fun text(s: String, size: Float, color: Int = gelap, parent: LinearLayout = root) = TextView(this).apply {
+        typeface = Rupa.biasa
         text = s; textSize = size; setTextColor(color); gravity = Gravity.CENTER
         setPadding(0, d(6), 0, d(6)); parent.addView(this, lp(-1, -2))
     }
@@ -359,7 +361,7 @@ class MainActivity : Activity(), wa.Events {
     /** Judul bagian di panel: huruf kapital kecil berwarna lembut, jarak konsisten antar bagian. */
     private fun bagian(parent: LinearLayout, judul: String) {
         parent.addView(TextView(this).apply {
-            text = judul.uppercase(); textSize = 10.5f; typeface = Typeface.DEFAULT_BOLD; letterSpacing = 0.1f
+            text = judul.uppercase(); textSize = 10.5f; typeface = Rupa.tebal; letterSpacing = 0.1f
             setTextColor(Tema.teks3); setPadding(d(2), 0, 0, 0)
         }, lp(-1, -2).apply { topMargin = if (parent.childCount == 0) d(10) else d(20) })
     }
@@ -371,7 +373,7 @@ class MainActivity : Activity(), wa.Events {
                        onVal: (Int) -> Unit, onStop: () -> Unit = {}): SeekBar {
         val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         val v = TextView(this).apply {
-            text = fmt(awal); setTextColor(Tema.aksen); textSize = 12f; typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
+            text = fmt(awal); setTextColor(Tema.aksen); textSize = 12f; typeface = Rupa.tebal; gravity = Gravity.CENTER
             background = bulat(Tema.alpha(Tema.aksen, 0.10f), 12); setPadding(d(10), d(3), d(10), d(3))
         }
         row.addView(TextView(this).apply { text = nama; setTextColor(gelap); textSize = 14f; typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL) }, lp(0, -2, 1f))
@@ -406,7 +408,7 @@ class MainActivity : Activity(), wa.Events {
         screen(null, scroll = false, withInfo = false)
         root.gravity = Gravity.CENTER
         root.addView(logo(110), lp(d(110), d(110)))
-        text("Pixora", 32f).typeface = Typeface.DEFAULT_BOLD
+        text("Pixora", 32f).typeface = Rupa.tebal
         info = text("Menyambungkan WhatsApp...", 14f, redup)
     }
 
@@ -430,14 +432,14 @@ class MainActivity : Activity(), wa.Events {
         layar = 1
         screen(null, scroll = true, withInfo = false)
         root.addView(View(this), lp(1, d(20)))
-        val lg = logo(84)
-        root.addView(lg, lp(d(84), d(84)))
-        val judul = text("Tautkan WhatsApp", 30f).apply { typeface = Typeface.DEFAULT_BOLD; setPadding(0, d(14), 0, d(4)) }
+        val lg = KVideo(this, R.raw.v_link, R.drawable.poster_link)
+        root.addView(lg, lp(d(210), d(210)))
+        val judul = text("Tautkan WhatsApp", 30f).apply { typeface = Rupa.tebal; setPadding(0, d(14), 0, d(4)) }
         val sub = text("Cukup nomor WhatsApp-mu. Tidak perlu memindai QR dari HP lain.", 14f, redup)
         val k = kartu()
-        text("Nomor WhatsApp", 13f, redup, k).apply { gravity = Gravity.START; typeface = Typeface.DEFAULT_BOLD }
+        text("Nomor WhatsApp", 13f, redup, k).apply { gravity = Gravity.START; typeface = Rupa.tebal }
         val baris = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        baris.addView(TextView(this).apply { text = "+62"; textSize = 16f; typeface = Typeface.DEFAULT_BOLD; setTextColor(gelap); gravity = Gravity.CENTER; background = kotakInput() }, lp(d(64), d(54)))
+        baris.addView(TextView(this).apply { text = "+62"; textSize = 16f; typeface = Rupa.tebal; setTextColor(gelap); gravity = Gravity.CENTER; background = kotakInput() }, lp(d(64), d(54)))
         val bg = kotakInput()
         val et = EditText(this).apply {
             hint = "812 3456 7890"; textSize = 17f; setTextColor(gelap); setHintTextColor(Tema.teks3); setSingleLine()
@@ -491,13 +493,13 @@ class MainActivity : Activity(), wa.Events {
         layar = 2
         screen("Masukkan kode", scroll = true, withInfo = false, back = true, aksiKembali = { hentiLayanan(); connectScreen() })
         val kk = kartu()
-        text("Kode tautan untuk +$nomor", 13f, redup, kk).typeface = Typeface.DEFAULT_BOLD
+        text("Kode tautan untuk +$nomor", 13f, redup, kk).typeface = Rupa.tebal
         val baris = LinearLayout(this).apply { gravity = Gravity.CENTER; clipChildren = false }
         val huruf = kode.replace("-", "").uppercase()
         huruf.forEachIndexed { i, ch ->
             if (i == 4) baris.addView(View(this).apply { background = bulat(Tema.teks3, 2) }, lp(d(10), d(3)).apply { leftMargin = d(2); rightMargin = d(2) })
             val kotak = TextView(this).apply {
-                text = ch.toString(); textSize = 24f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Tema.sian); gravity = Gravity.CENTER
+                text = ch.toString(); textSize = 24f; typeface = Rupa.tebal; setTextColor(Tema.sian); gravity = Gravity.CENTER
                 background = KacaDrawable(this@MainActivity, 14f, Tema.kacaKuat)
             }
             baris.addView(kotak, lp(d(36), d(50)).apply { leftMargin = d(3); rightMargin = d(3) })
@@ -520,15 +522,15 @@ class MainActivity : Activity(), wa.Events {
         }, lp(d(116), d(48)))
         kk.addView(br, lp(-1, -2).apply { topMargin = d(8) })
         val lk = kartu()
-        text("Di HP-mu", 13f, redup, lk).apply { gravity = Gravity.START; typeface = Typeface.DEFAULT_BOLD }
+        text("Di HP-mu", 13f, redup, lk).apply { gravity = Gravity.START; typeface = Rupa.tebal }
         listOf("Buka WhatsApp, lalu ketuk menu Perangkat tertaut.", "Ketuk Tautkan perangkat, lalu pilih Tautkan dengan nomor telepon.", "Masukkan kode di atas, lalu kembali ke Pixora. Pixora tetap berjalan menunggumu.").forEachIndexed { i, t ->
             val r = LinearLayout(this)
-            r.addView(TextView(this).apply { text = "${i + 1}"; textSize = 13f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.WHITE); gravity = Gravity.CENTER; background = gradTombol(14) }, lp(d(28), d(28)))
+            r.addView(TextView(this).apply { text = "${i + 1}"; textSize = 13f; typeface = Rupa.tebal; setTextColor(Color.WHITE); gravity = Gravity.CENTER; background = gradTombol(14) }, lp(d(28), d(28)))
             r.addView(TextView(this).apply { text = t; textSize = 14f; setTextColor(gelap); setPadding(d(12), d(2), 0, 0) }, lp(0, -2, 1f))
             lk.addView(r, lp(-1, -2).apply { topMargin = d(12) })
         }
         val tip = kartu()
-        text("HP Xiaomi atau sejenisnya", 13f, redup, tip).apply { gravity = Gravity.START; typeface = Typeface.DEFAULT_BOLD }
+        text("HP Xiaomi atau sejenisnya", 13f, redup, tip).apply { gravity = Gravity.START; typeface = Rupa.tebal }
         text("Agar tidak terputus saat kamu berpindah ke WhatsApp, buka setelan aplikasi Pixora, lalu atur Hemat baterai ke Tanpa batasan dan aktifkan Mulai otomatis.", 13f, gelap, tip).gravity = Gravity.START
         button("Buka setelan aplikasi", false, tip) {
             try { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) } catch (e: Throwable) {}
@@ -563,37 +565,43 @@ class MainActivity : Activity(), wa.Events {
         screen(null, scroll = true, withInfo = false, nav = 0)
         val atas = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; clipChildren = false }
         atas.addView(logo(46), lp(d(46), d(46)))
-        atas.addView(TextView(this).apply { text = "Pixora"; textSize = 24f; typeface = Typeface.DEFAULT_BOLD; setTextColor(gelap); setPadding(d(8), 0, 0, 0) }, lp(0, -2, 1f))
+        val nama = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(d(8), 0, 0, 0) }
+        nama.addView(TextView(this).apply { text = "Pixora"; textSize = 21f; typeface = Rupa.tebal; setTextColor(gelap); includeFontPadding = false })
+        nama.addView(TextView(this).apply { text = "Penjernih video"; textSize = 12f; typeface = Rupa.biasa; setTextColor(redup) })
+        atas.addView(nama, lp(0, -2, 1f))
         val pl = KPill(this)
         pill = pl
         updatePill()
         atas.addView(pl, lp(-2, d(34)))
         root.addView(atas, lp(-1, -2))
         val judul = TextView(this).apply {
-            val s = SpannableString("Video Status-mu,\nkini jernih.")
-            val aw = s.indexOf("jernih")
-            s.setSpan(ForegroundColorSpan(Tema.sian), aw, aw + 6, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            text = s; textSize = 32f; typeface = Typeface.DEFAULT_BOLD; setTextColor(gelap); setPadding(0, d(18), 0, d(4))
+            val s = SpannableString("Video\nStatus-mu,\nkini jernih.")
+            val aw = s.indexOf("kini")
+            s.setSpan(ForegroundColorSpan(Tema.aksen), aw, s.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            text = s; textSize = 30f; typeface = Rupa.tebal; setTextColor(gelap); includeFontPadding = false
         }
-        root.addView(judul, lp(-1, -2))
-        val sub = TextView(this).apply { text = "Pixora menghitung resolusi dan bitrate yang pas supaya video tidak burik saat sampai di WhatsApp."; textSize = 14f; setTextColor(redup); setPadding(0, 0, 0, d(10)) }
-        root.addView(sub, lp(-1, -2))
-        val hero = KHero(this, R.drawable.pixora_hero)
-        root.addView(hero, lp(-1, tinggiHero()).apply { topMargin = d(6) })
-        // Grid 2x2 dengan lebar sama: penanda fitur (bukan tombol), teks selalu utuh.
-        val fitur = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val daftar = listOf("Anti burik", "Bitrate cerdas", "Tanpa halo", "AI Foto")
-        for (b in 0..1) {
-            val baris = LinearLayout(this)
-            for (k in 0..1) baris.addView(KTag(this, daftar[b * 2 + k]), lp(0, d(38), 1f).apply { if (k == 0) rightMargin = d(8) })
-            fitur.addView(baris, lp(-1, -2).apply { topMargin = d(8) })
-        }
-        root.addView(fitur, lp(-1, -2).apply { topMargin = d(10) })
-        root.addView(View(this), lp(1, 0, 1f))
+        val hero = FrameLayout(this).apply { clipChildren = false }
+        hero.addView(KVideo(this, R.raw.v_home, R.drawable.poster_home), FrameLayout.LayoutParams(d(194), d(194), Gravity.END or Gravity.CENTER_VERTICAL).apply { rightMargin = -d(14) })
+        hero.addView(judul, FrameLayout.LayoutParams(-2, -2, Gravity.START or Gravity.CENTER_VERTICAL))
+        root.addView(hero, lp(-1, d(194)).apply { topMargin = d(4) })
+        val sub = TextView(this).apply { text = "Resolusi dan bitrate pas, tidak burik di WhatsApp."; textSize = 13.5f; typeface = Rupa.biasa; setTextColor(redup) }
+        root.addView(sub, lp(-1, -2).apply { bottomMargin = d(6) })
         val b1 = button("Pilih video", true, root, 0f, Ikon.VIDEO) { galeri(2) }
-        val b2 = button("Pilih foto", false, root, 0f, Ikon.FOTO) { galeri(1) }
-        val ket = text("Diproses di HP-mu. Baru diunggah saat kamu menekan Kirim.", 12f, redup)
-        masuk(listOf(atas, judul, sub, hero, b1, b2, ket))
+        val b2 = Rupa.barisPilih(this, R.drawable.fit_image, "Pilih foto", "Dijernihkan dengan AI") { galeri(1) }
+        root.addView(b2, lp(-1, -2).apply { topMargin = d(6) })
+        val jdlFitur = TextView(this).apply { text = "Fitur penjernih"; textSize = 15f; typeface = Rupa.tebal; setTextColor(gelap) }
+        root.addView(jdlFitur, lp(-1, -2).apply { topMargin = d(14) })
+        val fitur = LinearLayout(this)
+        listOf(
+            Triple(R.drawable.fit_wand, "Anti burik", "Tanpa halo"),
+            Triple(R.drawable.nav_fps, "Bitrate cerdas", "Otomatis"),
+            Triple(R.drawable.nav_galeri, "AI Foto", "Di HP-mu")
+        ).forEachIndexed { i, (ik, jd, kt) -> fitur.addView(Rupa.fitur(this, ik, jd, kt), lp(0, -1, 1f).apply { if (i > 0) leftMargin = d(8) }) }
+        root.addView(fitur, lp(-1, -2).apply { topMargin = d(8) })
+        root.addView(View(this), lp(1, 0, 1f))
+        val ket = text("Baru diunggah saat kamu menekan Kirim.", 12f, redup)
+        ket.setPadding(0, d(8), 0, 0)
+        masuk(listOf(atas, hero, sub, b1, b2, fitur, ket))
     }
 
     /** Item bilah bawah: 0 Beranda, 1 Galeri, 2 Status, 3 Tentang. */
@@ -636,6 +644,8 @@ class MainActivity : Activity(), wa.Events {
             .withEndAction { if (navAktif < 0) bar.visibility = View.GONE }.start()
     }
 
+    private val mulus = android.view.animation.PathInterpolator(0.2f, 0.8f, 0.2f, 1f)
+
     /** Layar lama memudar cepat sambil bergeser sedikit (cuplikan bitmap), supaya tidak bertumpuk dengan layar baru. */
     private fun pudarkanLayarLama(arah: Int) {
         if (konten.childCount == 0 || konten.width == 0 || konten.height == 0) return
@@ -644,7 +654,7 @@ class MainActivity : Activity(), wa.Events {
             konten.draw(android.graphics.Canvas(bmp))
             val iv = ImageView(this).apply { setImageBitmap(bmp); isClickable = false }
             isi.addView(iv, isi.indexOfChild(konten) + 1, FrameLayout.LayoutParams(-1, -1))
-            iv.animate().alpha(0f).translationX(-arah * d(14).toFloat()).setDuration(110).setInterpolator(DecelerateInterpolator())
+            iv.animate().alpha(0f).translationX(-arah * d(14).toFloat()).setDuration(170).setInterpolator(mulus)
                 .withEndAction { isi.removeView(iv); bmp.recycle() }.start()
         } catch (e: Throwable) { /* tanpa animasi keluar bila memori tidak cukup */ }
     }
@@ -654,8 +664,8 @@ class MainActivity : Activity(), wa.Events {
         val wadah = konten.getChildAt(0) ?: return
         wadah.alpha = 0f
         if (arah != 0) wadah.translationX = arah * d(28).toFloat() else wadah.translationY = d(12).toFloat()
-        wadah.animate().alpha(1f).translationX(0f).translationY(0f).setStartDelay(90).setDuration(270)
-            .setInterpolator(DecelerateInterpolator()).start()
+        wadah.animate().alpha(1f).translationX(0f).translationY(0f).setStartDelay(60).setDuration(360)
+            .setInterpolator(mulus).start()
     }
 
     /** Hero mengisi ruang layar: sekitar 30% tinggi layar, dibatasi 200 sampai 320 dp. */
@@ -689,6 +699,7 @@ class MainActivity : Activity(), wa.Events {
     private fun statusScreen() {
         layar = 6
         screen("Status terkirim", scroll = true, withInfo = true, back = true, nav = 2, aksiKembali = { home() })
+        root.addView(KVideo(this, R.raw.v_sent, R.drawable.poster_sent), lp(d(190), d(190)))
         info.text = "Status WhatsApp aktif 24 jam. Di sini kamu bisa menariknya lebih cepat dari semua kontak."
         val daftar = daftarStatus()
         if (daftar.isEmpty()) {
@@ -697,7 +708,7 @@ class MainActivity : Activity(), wa.Events {
         }
         for ((id, waktu, meta) in daftar) {
             val k = kartu()
-            text((if (meta.first) "Video" else "Foto") + " · " + waktuLalu(waktu), 16f, gelap, k).apply { gravity = Gravity.START; typeface = Typeface.DEFAULT_BOLD }
+            text((if (meta.first) "Video" else "Foto") + " · " + waktuLalu(waktu), 16f, gelap, k).apply { gravity = Gravity.START; typeface = Rupa.tebal }
             text("Dikirim ke sekitar ${meta.second} kontak", 13f, redup, k).gravity = Gravity.START
             button("Hapus status", false, k, 0f, null) { hapusStatus(id, meta.second) { statusScreen() } }.also { it.gaya = Gaya.BAHAYA }
         }
@@ -743,11 +754,12 @@ class MainActivity : Activity(), wa.Events {
     private fun naikFps() {
         layar = 8
         screen("Naikkan FPS", scroll = true, withInfo = false, back = true, nav = 3, aksiKembali = { home() })
+        root.addView(Rupa.seni(this, R.drawable.art_fps), lp(-1, d(150)))
         FpsKerja.pendengar = fpsPendengar
         fpsRenderGaleri = null
 
         val kIntro = kartu()
-        text("Naikkan FPS (Beta)", 18f, gelap, kIntro).apply { gravity = Gravity.START; typeface = Typeface.DEFAULT_BOLD }
+        text("Naikkan FPS (Beta)", 18f, gelap, kIntro).apply { gravity = Gravity.START; typeface = Rupa.tebal }
         text("Eksperimen: Pixora membuat frame baru dari gerakan video, misalnya 30 menjadi 60 fps. Prosesnya berjalan di latar, jadi kamu boleh pindah tab atau keluar dari aplikasi. Hasil disimpan ke galeri dan tidak dikirim ke WhatsApp.", 13f, redup, kIntro).gravity = Gravity.START
         val ketSumber = text("", 13f, gelap, kIntro)
         ketSumber.gravity = Gravity.START
@@ -1039,31 +1051,32 @@ class MainActivity : Activity(), wa.Events {
     private fun tentang() {
         layar = 7
         screen("Tentang Pixora", scroll = true, withInfo = false, back = true, nav = 4, aksiKembali = { home() })
+        root.addView(Rupa.seni(this, R.drawable.art_about), lp(-1, d(170)))
 
         val kTentang = kartu()
-        text("Pixora", 18f, gelap, kTentang).apply { gravity = Gravity.START; typeface = Typeface.DEFAULT_BOLD }
+        text("Pixora", 18f, gelap, kTentang).apply { gravity = Gravity.START; typeface = Rupa.tebal }
         text("Versi ${Pembaruan.versiTerpasang(this)}", 13f, redup, kTentang).gravity = Gravity.START
         text("Pixora meningkatkan foto dan video dengan GPU dan AI langsung di HP.\n\nResolusi dan frame rate dipilih otomatis dari bitrate video asli. Tidak ada batas ukuran, dan hasil tidak pernah lebih rendah dari bitrate asli (dinaikkan 1,3x bila penajam aktif). Video tidak pernah diperbesar. Pilih Pertahankan kualitas asli di tab Video bila ingin video dikirim apa adanya.", 14f, gelap, kTentang).gravity = Gravity.START
 
         val kUpdate = kartu()
-        text("Pembaruan aplikasi", 17f, gelap, kUpdate).apply { gravity = Gravity.START; typeface = Typeface.DEFAULT_BOLD }
+        text("Pembaruan aplikasi", 17f, gelap, kUpdate).apply { gravity = Gravity.START; typeface = Rupa.tebal }
         val statusUpdate = text("Pasang versi baru langsung dari sini, tanpa menghapus aplikasi.", 14f, redup, kUpdate)
         statusUpdate.gravity = Gravity.START
         val tombolUpdate = button("Cek pembaruan", true, kUpdate, 0f, Ikon.UNDUH) {}
         tombolUpdate.setOnClickListener { cekPembaruan(statusUpdate, tombolUpdate) }
 
         val kLaporan = kartu()
-        text("Laporan diagnostik", 17f, gelap, kLaporan).apply { gravity = Gravity.START; typeface = Typeface.DEFAULT_BOLD }
+        text("Laporan diagnostik", 17f, gelap, kLaporan).apply { gravity = Gravity.START; typeface = Rupa.tebal }
         text("Bila ekspor video atau kirim ke Status gagal, bagikan laporan ini. Isinya: tipe HP, kemampuan dan batas encoder, galat terakhir, dan log proses Pixora. Tidak berisi foto, video, atau pesanmu.", 13f, redup, kLaporan).gravity = Gravity.START
         button("Bagikan laporan diagnostik", false, kLaporan, 0f, Ikon.CEK) { bagikanLaporanDiagnostik(detailEksporTerakhir) }
 
         val kApk = kartu()
-        text("Periksa dan pasang APK", 17f, gelap, kApk).apply { gravity = Gravity.START; typeface = Typeface.DEFAULT_BOLD }
+        text("Periksa dan pasang APK", 17f, gelap, kApk).apply { gravity = Gravity.START; typeface = Rupa.tebal }
         text("Bila pemasangan gagal dengan pesan \"paket tampaknya tidak valid\", pilih berkas APK-nya di sini. Pixora memeriksa tanda tangan, arsitektur, versi, dan ruang kosong, lalu memasangnya dan menampilkan kode galat asli dari Android.", 13f, redup, kApk).gravity = Gravity.START
         button("Pilih berkas APK", false, kApk, 0f, Ikon.CEK) { pick("*/*", 9) }
 
         val kKontak = kartu()
-        text("Ada kendala? Hubungi admin", 17f, gelap, kKontak).apply { gravity = Gravity.START; typeface = Typeface.DEFAULT_BOLD }
+        text("Ada kendala? Hubungi admin", 17f, gelap, kKontak).apply { gravity = Gravity.START; typeface = Rupa.tebal }
         text("Ketuk salah satu untuk membuka chat atau profil admin.", 13f, redup, kKontak).gravity = Gravity.START
         val baris = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
         kKontak.addView(baris, lp(-1, -2).apply { topMargin = d(8) })
@@ -1336,6 +1349,7 @@ class MainActivity : Activity(), wa.Events {
     private fun galeri(filter: Int) {
         layar = 5; galeriFilter = filter
         screen("Pilih media", scroll = false, withInfo = false, back = true, nav = 1, aksiKembali = { home() })
+        if (resources.displayMetrics.heightPixels / resources.displayMetrics.density >= 700) root.addView(Rupa.seni(this, R.drawable.art_gal), lp(-1, d(104)))
         if (!izinMedia()) {
             val k = kartu()
             text("Pixora butuh izin membaca foto dan video agar bisa menampilkan galerimu di sini.", 14f, gelap, k)
@@ -1373,6 +1387,7 @@ class MainActivity : Activity(), wa.Events {
         layar = 4
         presetIdx = 0
         screen(if (isVideo) "Jernihkan video" else "Jernihkan foto", scroll = false, withInfo = false, back = true)
+        (root.getChildAt(0) as? LinearLayout)?.let { it.addView(View(this), lp(0, 1, 1f)); it.addView(Rupa.seni(this, R.drawable.art_edit), lp(d(52), d(44))) }
         out = null; cmpFile = null; gen++; tab = 0; autoAtur = atur
         if (!isVideo) root.addView(TextView(this).apply {
             text = "Tingkatkan detail foto dengan hasil yang tetap natural."
@@ -2145,7 +2160,10 @@ class MainActivity : Activity(), wa.Events {
             setPadding(d(16), d(14), d(16), d(14)); background = bgEt
             setOnFocusChangeListener { _, ada -> bgEt.fokus = if (ada) 1f else 0f }
         }
-        PixDialog.Builder(this).setTitle("Kirim ke Status").setView(et)
+        val isiKirim = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
+        isiKirim.addView(Rupa.seni(this, R.drawable.art_done), lp(d(96), d(96)))
+        isiKirim.addView(et, lp(-1, -2))
+        PixDialog.Builder(this).setTitle("Kirim ke Status").setView(isiKirim)
             .setPositiveButton("Kirim") { _, _ -> send(et.text.toString()) }
             .setNegativeButton("Batal", null).show()
     }
@@ -2901,7 +2919,7 @@ class MainActivity : Activity(), wa.Events {
             setPadding(d(14), d(10), d(14), d(10)); visibility = View.GONE
         }
         val baris = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        val pct = TextView(this).apply { textSize = 22f; typeface = Typeface.DEFAULT_BOLD; setTextColor(hijau); text = "0%" }
+        val pct = TextView(this).apply { textSize = 22f; typeface = Rupa.tebal; setTextColor(hijau); text = "0%" }
         val ket = TextView(this).apply { textSize = 12f; setTextColor(redup); setPadding(d(12), 0, 0, 0) }
         baris.addView(pct, lp(-2, -2)); baris.addView(ket, lp(0, -2, 1f))
         val pb = KProgress(this)
@@ -2953,7 +2971,7 @@ class MainActivity : Activity(), wa.Events {
         info.setTextColor(Color.WHITE)
         info.maxLines = 5
         info.textSize = 17f
-        info.typeface = Typeface.DEFAULT_BOLD
+        info.typeface = Rupa.tebal
         val warna = when (status) {
             StatusKirim.TERKONFIRMASI -> Color.parseColor("#0E9F6E")
             StatusKirim.GAGAL -> Color.parseColor("#C62828")

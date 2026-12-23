@@ -129,7 +129,7 @@ class GaleriAdapter(private val ctx: Context, var data: List<ItemGaleri>, privat
             val iv = ImageView(ctx).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
             sel.addView(iv, FrameLayout.LayoutParams(-1, -1))
             val lb = TextView(ctx).apply {
-                textSize = 11f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD
+                textSize = 11f; setTextColor(Color.WHITE); typeface = Rupa.tebal
                 setPadding((7 * dens).toInt(), (3 * dens).toInt(), (7 * dens).toInt(), (3 * dens).toInt())
                 background = GradientDrawable().apply { setColor(Color.argb(150, 10, 30, 70)); cornerRadius = 9f * dens }
             }

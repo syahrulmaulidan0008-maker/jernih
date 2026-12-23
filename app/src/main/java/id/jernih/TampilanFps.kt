@@ -25,7 +25,7 @@ import kotlin.math.min
 class KProsesFps(ctx: Context) : View(ctx) {
     private val kepadatan = resources.displayMetrics.density
     private val cat = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val teksCat = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; typeface = Typeface.DEFAULT_BOLD; textAlign = Paint.Align.CENTER }
+    private val teksCat = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; typeface = Rupa.tebal; textAlign = Paint.Align.CENTER }
     private val rect = RectF()
     private val klip = Path()
     private val matriks = Matrix()
@@ -144,7 +144,7 @@ class KProsesFps(ctx: Context) : View(ctx) {
         teksCat.textSize = dp(12.5f)
         val ket = TextUtils.ellipsize(teks, android.text.TextPaint(teksCat), w - pad * 2, TextUtils.TruncateAt.END).toString()
         c.drawText(ket, cx, h - pad - dp(2f), teksCat)
-        teksCat.typeface = Typeface.DEFAULT_BOLD
+        teksCat.typeface = Rupa.tebal
         c.restore()
     }
 }

@@ -24,7 +24,7 @@ class PemisahView(ctx: Context, private val efek: JernihEffect) : View(ctx) {
         strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
     }
     private val kapsul = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val huruf = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = dp(12f); typeface = Typeface.DEFAULT_BOLD }
+    private val huruf = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = dp(12f); typeface = Rupa.tebal }
     private var geser = false
     private var bergerak = false
     private var awalX = 0f

@@ -68,8 +68,8 @@ assert "fun hitung(mulaiUs: Long, panjangMs: Long, durasiUs: Long)" in clip
 assert "exportVideo(startUs, lenMs, false, ulang + 1, tahapCadangan, paksaEncode = true)" in main
 
 ui = (root / "app/src/main/java/id/jernih/Kanvas.kt").read_text(encoding="utf-8")
-assert "#F4F8FF" in ui and "#14264F" in ui and "#246BFD" in ui
-assert "Color.argb(238, 255, 255, 255)" in ui
+assert "#EEF3FF" in ui and "#07124A" in ui and "#0758F8" in ui
+assert "Color.argb(178, 255, 255, 255)" in ui
 
 # Alur kirim: editor wajib punya tombol Kirim ke Status dan hasil wajib bisa disimpan ke galeri.
 assert 'button("Kirim ke Status"' in main, "editor harus punya tombol Kirim ke Status"
