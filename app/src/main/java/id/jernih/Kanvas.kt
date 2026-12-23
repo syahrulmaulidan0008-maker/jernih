@@ -304,7 +304,7 @@ class KButton(ctx: Context, var gaya: Gaya = Gaya.UTAMA, var ikon: Ikon? = null)
             Gaya.KACA, Gaya.BAHAYA -> {
                 cat.style = Paint.Style.FILL; cat.color = Color.WHITE; if (!isEnabled) cat.alpha = 120
                 c.drawRoundRect(rect, rr, rr, cat)
-                cat.style = Paint.Style.STROKE; cat.strokeWidth = ctx().dp(1.2f); cat.color = Tema.alpha(if (gaya == Gaya.BAHAYA) Tema.rendah else Tema.aksen, if (isEnabled) 0.40f else 0.15f); c.drawRoundRect(rect, rr, rr, cat)
+                cat.style = Paint.Style.STROKE; cat.strokeWidth = ctx().dp(1.2f); cat.color = if (gaya == Gaya.BAHAYA) Tema.alpha(Tema.rendah, 0.4f) else Tema.tepiRedup; c.drawRoundRect(rect, rr, rr, cat)
             }
             Gaya.HANTU -> {}
         }
@@ -421,7 +421,7 @@ class KChips(ctx: Context, private val label: List<String>, pilih: Int, private 
         if (terpilih >= 0) {
             rect.set(px, py + pad, px + pw, py + pad + h)
             cat.style = Paint.Style.FILL; cat.color = Color.WHITE
-            cat.shader = LinearGradient(rect.left, 0f, rect.right, 0f, Tema.aksen, Tema.sian, Shader.TileMode.CLAMP)
+            cat.shader = LinearGradient(0f, rect.top, 0f, rect.bottom, Color.parseColor("#1F6BFF"), Color.parseColor("#0046E0"), Shader.TileMode.CLAMP)
             c.drawRoundRect(rect, r, r, cat); cat.shader = null
         }
         val fm = huruf.fontMetrics
@@ -498,7 +498,7 @@ class KSlider(ctx: Context) : SeekBar(ctx) {
     private val cat = Paint(Paint.ANTI_ALIAS_FLAG)
     private val rect = RectF()
     private val tebal = ctx.dp(5f)
-    var warnaAkhir = Tema.sian
+    var warnaAkhir = Color.parseColor("#5CBCFF")
 
     init {
         thumb = null
@@ -526,8 +526,7 @@ class KSlider(ctx: Context) : SeekBar(ctx) {
         cat.color = Tema.alpha(Tema.aksen, if (aktif) 0.35f else 0.18f); c.drawCircle(x, cy, r + context.dp(5f), cat)
         cat.color = Color.argb(46, 20, 50, 120); c.drawCircle(x, cy + context.dp(1.5f), r + context.dp(0.5f), cat)
         cat.color = Color.WHITE; c.drawCircle(x, cy, r, cat)
-        cat.color = Tema.aksen; c.drawCircle(x, cy, r * 0.42f, cat)
-    }
+            }
 
     override fun drawableStateChanged() { super.drawableStateChanged(); invalidate() }
 }
@@ -788,105 +787,48 @@ class KRingkasan(ctx: Context) : View(ctx) {
     }
 }
 
-/**
- * Kartu proses di atas pratinjau saat video dijernihkan: judul, persen besar, bar kemajuan, tahap, perkiraan sisa waktu,
- * dan tombol Batal. Menelan semua sentuhan supaya pratinjau di belakangnya tidak ikut bereaksi.
- */
-class KProses(ctx: Context) : View(ctx) {
-    private val seniProses = BitmapFactory.decodeResource(ctx.resources, R.drawable.art_proc)
-    private val catSeni = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    var judul = "Menjernihkan video"
-    private var persen = -1
-    private var tahap = ""
-    private var sisa = ""
-    var onBatal: () -> Unit = {}
-    private val cat = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val tp = TextPaint(Paint.ANTI_ALIAS_FLAG)
-    private val tpTahap = TextPaint(Paint.ANTI_ALIAS_FLAG)
-    private val rect = RectF()
-    private val rectBatal = RectF()
-    private val ikon = GambarIkon.cat(ctx, Tema.aksen, 2f)
-    private var sudut = 0f
-    private var tampil = 0f
-    private var geser = 0f
-    private val anim = ValueAnimator.ofFloat(0f, 1f).apply {
-        duration = 1200; repeatCount = ValueAnimator.INFINITE; interpolator = android.view.animation.LinearInterpolator()
-        addUpdateListener { geser = it.animatedValue as Float; sudut = geser * 360f; tampil += ((if (persen < 0) 0 else persen) - tampil) * 0.25f; invalidate() }
+/** Layar "Sedang diproses": animasi dari video asli, persen besar, tahap, progres, dan tombol batal. */
+class KProses(ctx: Context) : android.widget.LinearLayout(ctx) {
+    var judul = ""
+        set(v) { field = v; kepala.text = v }
+    var onBatal: (() -> Unit)? = null
+    private fun d(v: Int) = context.dp(v.toFloat()).toInt()
+    private fun tulis(ukuran: Float, warna: Int, huruf: android.graphics.Typeface) = android.widget.TextView(context).apply {
+        textSize = ukuran; setTextColor(warna); typeface = huruf; gravity = android.view.Gravity.CENTER
     }
-    init { isClickable = true; isFocusable = false }
-
-    fun perbarui(persen: Int, tahap: String, sisa: String) { this.persen = persen; this.tahap = tahap; this.sisa = sisa; invalidate() }
-    override fun onAttachedToWindow() { super.onAttachedToWindow(); anim.start() }
-    override fun onDetachedFromWindow() { anim.cancel(); super.onDetachedFromWindow() }
-
-    override fun onDraw(c: Canvas) {
-        val w = width.toFloat(); val h = height.toFloat()
-        cat.style = Paint.Style.FILL; cat.shader = null; cat.color = Color.argb(214, 240, 246, 255); c.drawRect(0f, 0f, w, h, cat)
-        val cw = min(context.dp(300f), w - context.dp(32f)); val dalam = cw - context.dp(44f)
-        tpTahap.textSize = context.dp(12f); tpTahap.color = Tema.teks2
-        val tTahap = StaticLayout.Builder.obtain(tahap, 0, tahap.length, tpTahap, max(10, dalam.toInt())).setMaxLines(3).setEllipsize(TextUtils.TruncateAt.END).setAlignment(Layout.Alignment.ALIGN_CENTER).build()
-        val adaPersen = persen >= 0
-        val cardH = context.dp(24f) + context.dp(44f) + context.dp(12f) + context.dp(24f) + (if (adaPersen) context.dp(46f) else context.dp(10f)) +
-            context.dp(8f) + context.dp(12f) + tTahap.height + (if (sisa.isNotEmpty()) context.dp(22f) else 0f) + context.dp(10f) + context.dp(16f) + context.dp(20f)
-        val total = cardH + context.dp(54f)
-        val x0 = (w - cw) / 2f; val yKartu = max(context.dp(8f), (h - total) / 2f); var y = yKartu; val cx = w / 2f
-        // Kartu putih bersudut 24dp dengan bayangan lembut.
-        for (i in 5 downTo 1) { cat.color = Color.argb(9, 30, 80, 170); c.drawRoundRect(x0 + context.dp(1.5f), y + context.dp(1.1f * i), x0 + cw - context.dp(1.5f), y + cardH + context.dp(1.1f * i), context.dp(24f), context.dp(24f), cat) }
-        cat.color = Color.WHITE; c.drawRoundRect(x0, y, x0 + cw, y + cardH, context.dp(24f), context.dp(24f), cat)
-        cat.style = Paint.Style.STROKE; cat.strokeWidth = context.dp(1f); cat.color = Tema.tepiRedup; c.drawRoundRect(x0, y, x0 + cw, y + cardH, context.dp(24f), context.dp(24f), cat)
-        cat.style = Paint.Style.FILL
-        y += context.dp(24f)
-        val icy = y + context.dp(22f)
-        cat.style = Paint.Style.STROKE; cat.strokeWidth = context.dp(3f); cat.strokeCap = Paint.Cap.ROUND; cat.color = Tema.aksen
-        rect.set(cx - context.dp(26f), icy - context.dp(26f), cx + context.dp(26f), icy + context.dp(26f))
-        c.drawArc(rect, sudut, 90f, false, cat)
-        cat.style = Paint.Style.FILL
-        rect.set(cx - context.dp(23f), icy - context.dp(23f), cx + context.dp(23f), icy + context.dp(23f))
-        c.drawBitmap(seniProses, null, rect, catSeni)
-        y += context.dp(44f) + context.dp(12f)
-        tp.typeface = Rupa.tebal; tp.textSize = context.dp(17f); tp.color = Tema.teks; tp.textAlign = Paint.Align.CENTER
-        c.drawText(judul, cx, y + context.dp(17f), tp)
-        y += context.dp(24f)
-        if (adaPersen) {
-            tp.textSize = context.dp(34f); tp.color = Tema.aksen
-            c.drawText("${tampil.toInt()}%", cx, y + context.dp(34f), tp)
-            y += context.dp(46f)
-        } else y += context.dp(10f)
-        y += context.dp(8f)
-        val bx = x0 + context.dp(22f); val bw = cw - context.dp(44f)
-        cat.color = Tema.jalur; c.drawRoundRect(bx, y, bx + bw, y + context.dp(8f), context.dp(4f), context.dp(4f), cat)
-        val isi = if (adaPersen) max(context.dp(8f), bw * tampil / 100f) else bw * 0.3f
-        val mulai = if (adaPersen) 0f else (bw + isi) * geser - isi
-        rect.set(bx + max(0f, mulai), y, bx + min(bw, mulai + isi), y + context.dp(8f))
-        cat.shader = LinearGradient(rect.left, 0f, max(rect.right, rect.left + 1f), 0f, Tema.aksenTerang, Tema.sian, Shader.TileMode.CLAMP)
-        c.drawRoundRect(rect, context.dp(4f), context.dp(4f), cat); cat.shader = null
-        y += context.dp(8f) + context.dp(12f)
-        c.save(); c.translate(x0 + context.dp(22f), y); tTahap.draw(c); c.restore()
-        y += tTahap.height
-        if (sisa.isNotEmpty()) {
-            tp.typeface = Rupa.tebal; tp.textSize = context.dp(12f); tp.color = Tema.teks
-            c.drawText(sisa, cx, y + context.dp(16f), tp); y += context.dp(22f)
+    private val kepala = tulis(21f, Tema.teks, Rupa.tebal).apply { gravity = android.view.Gravity.START }
+    private val persenTv = tulis(52f, Color.parseColor("#0447D6"), Rupa.tebal)
+    private val tahapTv = tulis(15f, Tema.teks, Rupa.tebal)
+    private val sisaTv = tulis(13f, Tema.teks2, Rupa.biasa)
+    private val bar = KProgress(ctx)
+    private val anim = KGerak(ctx, R.raw.g_proc, R.drawable.still_proc)
+    init {
+        orientation = VERTICAL; gravity = android.view.Gravity.CENTER_HORIZONTAL
+        setBackgroundColor(Tema.ink0); isClickable = true
+        setPadding(d(18), d(14), d(18), d(16))
+        addView(kepala, LayoutParams(-1, -2))
+        addView(View(ctx), LayoutParams(1, 0, 1f))
+        addView(anim, LayoutParams(d(290), d(290)))
+        val kartu = android.widget.LinearLayout(ctx).apply {
+            orientation = VERTICAL; background = KacaDrawable(ctx, 24f); setPadding(d(18), d(18), d(18), d(22))
         }
-        y += context.dp(10f)
-        tp.typeface = Typeface.DEFAULT; tp.textSize = context.dp(11f); tp.color = Tema.teks3
-        c.drawText(TextUtils.ellipsize("Layar tetap menyala. Jangan tutup Pixora.", tp, dalam, TextUtils.TruncateAt.END).toString(), cx, y + context.dp(12f), tp)
-        tp.textAlign = Paint.Align.LEFT
-        // Tombol Batal di bawah kartu.
-        val bwBatal = context.dp(120f)
-        rectBatal.set(cx - bwBatal / 2f, yKartu + cardH + context.dp(10f), cx + bwBatal / 2f, yKartu + cardH + context.dp(50f))
-        cat.style = Paint.Style.FILL; cat.color = Color.WHITE; c.drawRoundRect(rectBatal, context.dp(20f), context.dp(20f), cat)
-        cat.style = Paint.Style.STROKE; cat.strokeWidth = context.dp(1.2f); cat.color = Tema.alpha(Tema.rendah, 0.5f); c.drawRoundRect(rectBatal, context.dp(20f), context.dp(20f), cat)
-        cat.style = Paint.Style.FILL
-        tp.typeface = Rupa.tebal; tp.textSize = context.dp(14f); tp.color = Tema.rendah; tp.textAlign = Paint.Align.CENTER
-        val fm = tp.fontMetrics
-        c.drawText("Batal", rectBatal.centerX(), rectBatal.centerY() - (fm.ascent + fm.descent) / 2f, tp)
-        tp.textAlign = Paint.Align.LEFT
+        kartu.addView(persenTv, LayoutParams(-1, -2)); kartu.addView(tahapTv, LayoutParams(-1, -2))
+        kartu.addView(sisaTv, LayoutParams(-1, -2).apply { topMargin = d(4); bottomMargin = d(14) })
+        kartu.addView(bar, LayoutParams(-1, d(9)))
+        addView(kartu, LayoutParams(-1, -2))
+        val batal = KButton(ctx, Gaya.KACA).apply { text = "Batalkan"; setOnClickListener { onBatal?.invoke() } }
+        addView(batal, LayoutParams(-1, d(64)).apply { topMargin = d(10) })
+        addView(View(ctx), LayoutParams(1, 0, 1f))
     }
 
-    override fun onTouchEvent(e: MotionEvent): Boolean {
-        if (e.actionMasked == MotionEvent.ACTION_UP && rectBatal.contains(e.x, e.y)) { performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK); onBatal() }
-        return true
+    fun perbarui(persen: Int, tahap: String, sisa: String) {
+        persenTv.text = if (persen < 0) "..." else "$persen%"
+        tahapTv.text = tahap
+        sisaTv.text = if (sisa.isNotEmpty()) sisa else "Layar tetap menyala. Jangan tutup Pixora."
+        bar.visibility = if (persen < 0) View.INVISIBLE else View.VISIBLE
+        bar.set(persen.coerceIn(0, 100))
     }
+
 }
 
 /** Status kecil dengan titik berdenyut (misalnya WhatsApp terhubung). */
@@ -1096,6 +1038,31 @@ class KNavBar(ctx: Context, private val item: List<Pair<Ikon, String>>, aktif: I
     private val catGbr = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val kelabu = android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix().apply { setSaturation(0f) })
     private val kotak = RectF()
+    /** Isi layar di belakang bilah; diburamkan untuk efek kaca. */
+    var sumber: View? = null
+        set(v) { field = v; v?.viewTreeObserver?.addOnScrollChangedListener { invalidate() } }
+    private var buram: Bitmap? = null
+    private val catBuram = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val jalurPil = android.graphics.Path()
+    private val asalSumber = IntArray(2)
+    private val asalSaya = IntArray(2)
+
+    private fun gambarBuram(c: Canvas, r: RectF) {
+        val v = sumber ?: return
+        if (r.width() < 16f) return
+        try {
+            val bw = (r.width() / 14f).toInt().coerceAtLeast(2); val bh = (r.height() / 14f).toInt().coerceAtLeast(2)
+            val b = buram?.takeIf { it.width == bw && it.height == bh } ?: Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888).also { buram = it }
+            val k = Canvas(b)
+            k.drawColor(Tema.ink0)
+            v.getLocationInWindow(asalSumber); getLocationInWindow(asalSaya)
+            k.scale(bw / r.width(), bh / r.height())
+            k.translate(asalSumber[0] - asalSaya[0] - r.left, asalSumber[1] - asalSaya[1] - r.top)
+            v.draw(k)
+            jalurPil.reset(); jalurPil.addRoundRect(r, r.height() / 2f, r.height() / 2f, android.graphics.Path.Direction.CW)
+            c.save(); c.clipPath(jalurPil); c.drawBitmap(b, null, r, catBuram); c.restore()
+        } catch (e: Throwable) { /* tanpa buram bila memori tidak cukup */ }
+    }
     private val sisi = ctx.dp(3f)
     private var tekanIdx = -1
 
@@ -1125,7 +1092,8 @@ class KNavBar(ctx: Context, private val item: List<Pair<Ikon, String>>, aktif: I
             c.drawRoundRect(kiri + ctx().dp(3f), atas + ctx().dp(1.3f * i), kanan - ctx().dp(3f), bawah + ctx().dp(1.3f * i), rr, rr, cat)
         }
         rect.set(kiri, atas, kanan, bawah)
-        cat.color = Color.argb(246, 255, 255, 255); c.drawRoundRect(rect, rr, rr, cat)
+        gambarBuram(c, rect)
+        cat.color = Color.argb(178, 255, 255, 255); c.drawRoundRect(rect, rr, rr, cat)
         cat.style = Paint.Style.STROKE; cat.strokeWidth = ctx().dp(1f); cat.color = Tema.tepiRedup; c.drawRoundRect(rect, rr, rr, cat)
         val iw = (kanan - kiri) / item.size
         cat.style = Paint.Style.FILL

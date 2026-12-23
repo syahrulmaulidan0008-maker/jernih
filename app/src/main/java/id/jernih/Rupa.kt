@@ -2,15 +2,9 @@ package id.jernih
 
 import android.content.Context
 import android.graphics.Canvas
-import android.graphics.LinearGradient
 import android.graphics.Paint
-import android.graphics.SurfaceTexture
 import android.graphics.Typeface
-import android.media.MediaPlayer
-import android.view.Surface
-import android.view.TextureView
 import android.view.View
-import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -65,58 +59,72 @@ object Rupa {
     }
 }
 
-/**
- * Ilustrasi bergerak tanpa suara. Latar videonya sudah diwarnai sama dengan latar aplikasi dan tepinya dipudarkan.
- * Saat ekspor, unggah, atau naik FPS berjalan, hanya gambar diam yang tampil supaya decoder dan memori tidak berebut.
- */
-class KVideo(ctx: Context, private val video: Int, poster: Int) : FrameLayout(ctx), TextureView.SurfaceTextureListener {
-    private var pemutar: MediaPlayer? = null
-    private var permukaan: Surface? = null
-    private val diam = Rupa.seni(ctx, poster)
-    private val tepi = Paint()
+/** Perbandingan asli dan hasil; garis bisa digeser. */
+class KBandingGambar(ctx: Context, private val asli: android.graphics.Bitmap, private val hasil: android.graphics.Bitmap) : View(ctx) {
+    private var pos = 0.5f
+    private val cat = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val jalur = android.graphics.Path()
+    private val rect = android.graphics.RectF()
+    private fun dp(v: Float) = v * resources.displayMetrics.density
 
+    private fun penuh(c: Canvas, b: android.graphics.Bitmap) {
+        val s = maxOf(width.toFloat() / b.width, height.toFloat() / b.height)
+        rect.set((width - b.width * s) / 2f, (height - b.height * s) / 2f, (width + b.width * s) / 2f, (height + b.height * s) / 2f)
+        c.drawBitmap(b, null, rect, cat)
+    }
+
+    private fun label(c: Canvas, s: String, kanan: Boolean, warna: Int) {
+        cat.typeface = Rupa.tebal; cat.textSize = dp(12f)
+        val w = cat.measureText(s) + dp(24f); val x = if (kanan) width - w - dp(12f) else dp(12f)
+        cat.color = warna; c.drawRoundRect(x, dp(12f), x + w, dp(40f), dp(14f), dp(14f), cat)
+        cat.color = android.graphics.Color.WHITE; c.drawText(s, x + dp(12f), dp(30f), cat)
+    }
+
+    override fun onDraw(c: Canvas) {
+        val w = width.toFloat(); val h = height.toFloat(); val x = w * pos
+        c.save()
+        jalur.reset(); jalur.addRoundRect(0f, 0f, w, h, dp(20f), dp(20f), android.graphics.Path.Direction.CW); c.clipPath(jalur)
+        cat.color = android.graphics.Color.WHITE
+        penuh(c, asli)
+        c.save(); c.clipRect(x, 0f, w, h); penuh(c, hasil); c.restore()
+        c.restore()
+        cat.color = android.graphics.Color.WHITE; c.drawRect(x - dp(1.5f), 0f, x + dp(1.5f), h, cat); c.drawCircle(x, h / 2f, dp(13f), cat)
+        label(c, "Asli", false, Tema.teks); label(c, "Hasil", true, Tema.aksen)
+    }
+
+    override fun onTouchEvent(e: android.view.MotionEvent): Boolean {
+        parent?.requestDisallowInterceptTouchEvent(true)
+        pos = (e.x / width).coerceIn(0.05f, 0.95f); invalidate(); return true
+    }
+}
+
+/** Tombol bulat kaca berisi ikon tempat sampah. */
+class KSampah(ctx: Context) : View(ctx) {
+    private val cat = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
+    init { background = KacaDrawable(ctx, 22f, Tema.kacaKuat); isClickable = true; isFocusable = true; contentDescription = "Hapus status"; tekan() }
+    override fun onDraw(c: Canvas) {
+        val u = width / 44f; cat.strokeWidth = 2f * u; cat.color = Tema.rendah
+        c.drawLine(14 * u, 16 * u, 30 * u, 16 * u, cat); c.drawLine(19 * u, 13 * u, 25 * u, 13 * u, cat)
+        c.drawRect(16 * u, 16 * u, 28 * u, 31 * u, cat)
+        c.drawLine(20 * u, 20 * u, 20 * u, 27 * u, cat); c.drawLine(24 * u, 20 * u, 24 * u, 27 * u, cat)
+    }
+}
+
+/** Ilustrasi bergerak tanpa latar (animasi WebP transparan). Android 7-8 menampilkan gambar diamnya. */
+class KGerak(ctx: Context, private val gerak: Int, diam: Int) : ImageView(ctx) {
     init {
-        val t = TextureView(ctx)
-        t.surfaceTextureListener = this
-        addView(t, LayoutParams(-1, -1))
-        addView(diam, LayoutParams(-1, -1))
-        setWillNotDraw(false)
+        scaleType = ScaleType.FIT_CENTER
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        setImageResource(diam)
     }
 
-    private fun bolehPutar() = !Kirim.aktif && !FpsKerja.aktif
-
-    override fun onSurfaceTextureAvailable(s: SurfaceTexture, w: Int, h: Int) {
-        if (!bolehPutar()) return
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (android.os.Build.VERSION.SDK_INT < 28) return
         try {
-            val sf = Surface(s); permukaan = sf
-            val p = MediaPlayer(); pemutar = p
-            resources.openRawResourceFd(video).use { p.setDataSource(it.fileDescriptor, it.startOffset, it.length) }
-            p.setSurface(sf); p.isLooping = true; p.setVolume(0f, 0f)
-            p.setOnInfoListener { _, apa, _ -> if (apa == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) diam.visibility = View.INVISIBLE; false }
-            p.setOnPreparedListener { it.start() }
-            p.prepareAsync()
-        } catch (e: Throwable) { lepas() }
-    }
-
-    private fun lepas() {
-        try { pemutar?.release() } catch (e: Throwable) {}
-        pemutar = null; permukaan?.release(); permukaan = null
-        diam.visibility = View.VISIBLE
-    }
-
-    override fun onSurfaceTextureSizeChanged(s: SurfaceTexture, w: Int, h: Int) {}
-    override fun onSurfaceTextureDestroyed(s: SurfaceTexture): Boolean { lepas(); return true }
-    override fun onSurfaceTextureUpdated(s: SurfaceTexture) {}
-
-    override fun dispatchDraw(c: Canvas) {
-        super.dispatchDraw(c)
-        val w = width.toFloat(); val h = height.toFloat(); val p = w * 0.09f
-        val a = Tema.ink0; val b = Tema.alpha(Tema.ink0, 0f)
-        fun pudar(x0: Float, y0: Float, x1: Float, y1: Float, l: Float, t: Float, r: Float, bw: Float) {
-            tepi.shader = LinearGradient(x0, y0, x1, y1, a, b, android.graphics.Shader.TileMode.CLAMP)
-            c.drawRect(l, t, r, bw, tepi)
-        }
-        pudar(0f, 0f, p, 0f, 0f, 0f, p, h); pudar(w, 0f, w - p, 0f, w - p, 0f, w, h)
-        pudar(0f, 0f, 0f, p, 0f, 0f, w, p); pudar(0f, h, 0f, h - p, 0f, h - p, w, h)
+            val d = android.graphics.ImageDecoder.decodeDrawable(android.graphics.ImageDecoder.createSource(resources, gerak))
+            setImageDrawable(d)
+            (d as? android.graphics.drawable.AnimatedImageDrawable)?.start()
+        } catch (e: Throwable) { /* tetap gambar diam */ }
     }
 }
