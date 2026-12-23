@@ -320,7 +320,7 @@ class MainActivity : Activity(), wa.Events {
                 tb.setOnClickListener { aksiKembali() }
                 bar.addView(tb, lp(d(44), d(44)).apply { rightMargin = d(12) })
             }
-            bar.addView(TextView(this).apply { text = title; textSize = 21f; setTextColor(gelap); typeface = Rupa.tebal; maxLines = 1; ellipsize = TextUtils.TruncateAt.END }, lp(0, -2, 1f))
+            bar.addView(TextView(this).apply { text = title; textSize = if (resources.configuration.screenWidthDp < 400) 18.5f else 21f; setTextColor(gelap); typeface = Rupa.tebal; maxLines = 1; ellipsize = TextUtils.TruncateAt.END }, lp(0, -2, 1f))
             bar.addView(Rupa.seni(this, R.drawable.logo), lp(d(36), d(36)))
             root.addView(bar, lp(-1, -2))
         }
@@ -570,7 +570,7 @@ class MainActivity : Activity(), wa.Events {
         atas.addView(logo(46), lp(d(46), d(46)))
         val nama = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(d(8), 0, 0, 0) }
         nama.addView(TextView(this).apply { text = "Pixora"; textSize = 21f; typeface = Rupa.tebal; setTextColor(gelap); includeFontPadding = false })
-        nama.addView(TextView(this).apply { text = "Penjernih video"; textSize = 12f; typeface = Rupa.biasa; setTextColor(redup) })
+        nama.addView(TextView(this).apply { text = "Penjernih video"; maxLines = 1; textSize = 12f; typeface = Rupa.biasa; setTextColor(redup) })
         atas.addView(nama, lp(0, -2, 1f))
         val pl = KPill(this)
         pill = pl
@@ -581,10 +581,10 @@ class MainActivity : Activity(), wa.Events {
             val s = SpannableString("Video\nStatus-mu,\nkini jernih.")
             val aw = s.indexOf("kini")
             s.setSpan(ForegroundColorSpan(Tema.aksen), aw, s.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            text = s; textSize = 30f; typeface = Rupa.tebal; setTextColor(gelap); includeFontPadding = false
+            text = s; textSize = if (resources.configuration.screenWidthDp < 380) 26f else 29f; typeface = Rupa.tebal; setTextColor(gelap); includeFontPadding = false
         }
         val hero = FrameLayout(this).apply { clipChildren = false }
-        hero.addView(KGerak(this, R.raw.g_home, R.drawable.still_home), FrameLayout.LayoutParams(d(194), d(194), Gravity.END or Gravity.CENTER_VERTICAL).apply { rightMargin = -d(14) })
+        hero.addView(KGerak(this, R.raw.g_home, R.drawable.still_home), FrameLayout.LayoutParams(d(194), d(194), Gravity.END or Gravity.CENTER_VERTICAL).apply { rightMargin = -d(26) })
         hero.addView(judul, FrameLayout.LayoutParams(-2, -2, Gravity.START or Gravity.CENTER_VERTICAL))
         root.addView(hero, lp(-1, d(194)).apply { topMargin = d(4) })
         val sub = TextView(this).apply { text = "Resolusi dan bitrate pas, tidak burik di WhatsApp."; textSize = 13.5f; typeface = Rupa.biasa; setTextColor(redup) }
@@ -1429,7 +1429,6 @@ class MainActivity : Activity(), wa.Events {
         root.addView(kb, lp(-1, -2).apply { bottomMargin = d(4) })
         cv.onZoom = { z -> if (z > 1f) note("Zoom ${"%.1f".format(z)}x. Ketuk dua kali untuk kembali.") }
         if (!isVideo) cv.set(prevSrc ?: orig!!, null)
-        note(if (isVideo) "Ketuk video untuk memutar dari awal sampai akhir. Geser garis untuk membandingkan sebelum dan sesudah." else "Geser pembatas untuk membandingkan. Cubit untuk memperbesar detail.")
         val barisTab = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         chipTab = KChips(this, listOf("Alat", if (isVideo) "Video" else "Hasil"), 0, { tab = it; tampilTab() })
         barisTab.addView(chipTab, lp(-2, -2))
@@ -2197,7 +2196,7 @@ class MainActivity : Activity(), wa.Events {
         val kembali = KTombolIkon(this, Ikon.KEMBALI)
         kembali.setOnClickListener { tutupHasil() }
         kepala.addView(kembali, lp(d(44), d(44)).apply { rightMargin = d(12) })
-        kepala.addView(TextView(this).apply { text = if (isVideo) "Video siap dibagikan" else "Foto siap dibagikan"; textSize = 20f; typeface = Rupa.tebal; setTextColor(gelap) }, lp(0, -2, 1f))
+        kepala.addView(TextView(this).apply { text = if (isVideo) "Video siap dibagikan" else "Foto siap dibagikan"; maxLines = 1; textSize = if (resources.configuration.screenWidthDp < 400) 17.5f else 20f; typeface = Rupa.tebal; setTextColor(gelap) }, lp(0, -2, 1f))
         kepala.addView(Rupa.seni(this, R.drawable.logo), lp(d(36), d(36)))
         kol.addView(kepala, lp(-1, -2))
         kol.addView(Rupa.seni(this, R.drawable.art_done), lp(d(110), d(110)))
