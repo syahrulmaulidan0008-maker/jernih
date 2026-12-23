@@ -2342,7 +2342,9 @@ class MainActivity : Activity(), wa.Events {
         // jauh lebih tinggi dari hasil akhir dan pratinjau akan tampak lebih bagus daripada kenyataan.
         // Profil fallback dihitung lokal; pilihan pengguna pada UI tidak pernah ditimpa.
         val modeResEfektif = if (maksimal) resAktif() else if (cadangan) {
-            StrategiEncoder.modeResolusiEfektif(strategi, min(vW, vH))
+            // Batas berlaku pada ukuran HASIL (termasuk video kecil yang dinaikkan), bukan ukuran sumber.
+            val diminta = rencana(resIdx, fpsAktif()).resolusi
+            StrategiEncoder.modeResolusiEfektif(strategi, diminta).let { if (it == Perencana.RES_OTOMATIS) resIdx else it }
         } else resIdx
         val modeFpsEfektif = StrategiEncoder.modeFpsEfektif(strategi, fpsAktif())
         // Mode Maksimal: shader Pixora hanya ditinggalkan pada tahap yang memintanya. Mode Standar: semua tahap cadangan.

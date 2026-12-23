@@ -28,7 +28,7 @@ class StrategiEncoderTest {
         assertEquals(Perencana.RES_720, StrategiEncoder.modeResolusiEfektif(fallback, 1080))
         assertEquals(Perencana.RES_OTOMATIS, StrategiEncoder.modeResolusiEfektif(fallback, 720))
         assertEquals(Perencana.RES_OTOMATIS, StrategiEncoder.modeResolusiEfektif(fallback, 480))
-        assertEquals(Perencana.FPS_30, StrategiEncoder.modeFpsEfektif(fallback, Perencana.FPS_ASLI))
+        assertEquals(Perencana.FPS_ASLI, StrategiEncoder.modeFpsEfektif(fallback, Perencana.FPS_ASLI))
         assertEquals(Perencana.FPS_ASLI, StrategiEncoder.modeFpsEfektif(StrategiEncoder.untukTahap(0)!!, Perencana.FPS_ASLI))
     }
 
@@ -91,5 +91,10 @@ class StrategiEncoderTest {
         for (t in 1..4) assertNull(StrategiEncoder.untukTahap(t)!!.batasFps)
         assertEquals(480, StrategiEncoder.untukTahap(4)!!.batasSisiPendek)
         assertNull(StrategiEncoder.untukTahap(5))
+    }
+
+    @Test
+    fun fpsPilihanPenggunaDipertahankanDiSemuaTahap() {
+        for (t in 0..4) assertNull(StrategiEncoder.untukTahap(t)!!.batasFps)
     }
 }
