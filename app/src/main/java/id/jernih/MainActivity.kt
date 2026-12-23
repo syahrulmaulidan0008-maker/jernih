@@ -1052,6 +1052,11 @@ class MainActivity : Activity(), wa.Events {
         val tombolUpdate = button("Cek pembaruan", true, kUpdate, 0f, Ikon.UNDUH) {}
         tombolUpdate.setOnClickListener { cekPembaruan(statusUpdate, tombolUpdate) }
 
+        val kLaporan = kartu()
+        text("Laporan diagnostik", 17f, gelap, kLaporan).apply { gravity = Gravity.START; typeface = Typeface.DEFAULT_BOLD }
+        text("Bila ekspor video atau kirim ke Status gagal, bagikan laporan ini. Isinya: tipe HP, kemampuan dan batas encoder, galat terakhir, dan log proses Pixora. Tidak berisi foto, video, atau pesanmu.", 13f, redup, kLaporan).gravity = Gravity.START
+        button("Bagikan laporan diagnostik", false, kLaporan, 0f, Ikon.CEK) { bagikanLaporanDiagnostik(detailEksporTerakhir) }
+
         val kApk = kartu()
         text("Periksa dan pasang APK", 17f, gelap, kApk).apply { gravity = Gravity.START; typeface = Typeface.DEFAULT_BOLD }
         text("Bila pemasangan gagal dengan pesan \"paket tampaknya tidak valid\", pilih berkas APK-nya di sini. Pixora memeriksa tanda tangan, arsitektur, versi, dan ruang kosong, lalu memasangnya dan menampilkan kode galat asli dari Android.", 13f, redup, kApk).gravity = Gravity.START
@@ -1679,6 +1684,19 @@ class MainActivity : Activity(), wa.Events {
     }
 
     /** Tampilkan detail teknis dalam area gulir; jangan memaksanya ke label status yang pendek. */
+    /** Menyusun laporan (perangkat, codec, galat, log) di thread latar lalu membuka menu bagikan. */
+    private fun bagikanLaporanDiagnostik(detail: String?) {
+        Toast.makeText(this, "Menyusun laporan...", Toast.LENGTH_SHORT).show()
+        thread {
+            val teks = try { Diagnostik.laporan(this, detail) } catch (e: Throwable) { "Laporan gagal disusun: ${e.message}\n\n${detail ?: ""}" }
+            runOnUiThread {
+                try { Diagnostik.bagikan(this, teks) } catch (e: Throwable) {
+                    Toast.makeText(this, "Laporan tidak bisa dibagikan: ${e.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
     private fun tampilkanDetailGalatEkspor(detail: String) {
         detailEksporTerakhir = detail.ifBlank { "Tidak ada detail tambahan dari sistem Android." }
         runOnUiThread {
@@ -1712,6 +1730,7 @@ class MainActivity : Activity(), wa.Events {
                     clipboard.setPrimaryClip(ClipData.newPlainText("Pixora export error", teks))
                     Toast.makeText(this, "Detail error disalin", Toast.LENGTH_SHORT).show()
                 }
+                .setNegativeButton("Bagikan laporan") { _, _ -> bagikanLaporanDiagnostik(teks) }
                 .show()
         }
     }
@@ -2451,9 +2470,10 @@ class MainActivity : Activity(), wa.Events {
             // bukan hanya kegagalan encoder yang terakhir.
             val riwayatBaru = (riwayatEncoder + "Tahap $tahapCadangan gagal: ${detail.take(1400)}").takeLast(5)
             val profil = StrategiEncoder.untukTahap(tahapBerikut, maksimal)
-            if (profil == null && maksimal && !pratinjau && klipUtuhSumber(startUs, lenMs)) {
-                // Mode Maksimal tidak menurunkan fps/resolusi: semua encoder gagal, kirim video asli apa adanya.
-                note("Encoder HP ini tidak sanggup mengompres dengan fps dan resolusi asli. Mengirim video asli apa adanya...")
+            if (profil == null && !pratinjau && klipUtuhSumber(startUs, lenMs)) {
+                // Jaring pengaman semua mode: bila setiap strategi encoder gagal, kirim video asli apa adanya
+                // daripada berakhir dengan galat.
+                note("Encoder HP ini tidak sanggup mengompres video ini. Mengirim video asli apa adanya...")
                 faktorBr = 1.0
                 exportVideo(
                     startUs, lenMs, false, ulang, tahapBerikut,
@@ -2541,7 +2561,7 @@ class MainActivity : Activity(), wa.Events {
                         beres()
                         cmpBar?.apply { isEnabled = true; progress = 0 }
                         if (modePreview != ModePreview.HASIL) pilihPreview(true)
-                        note((if (salinDarurat) "Encoder HP ini tidak sanggup mengompres tanpa menurunkan fps atau resolusi, jadi video asli dikirim apa adanya. " else "") + "Video asli dipertahankan: ${rp.ringkas}. Tidak ada encode ulang." +
+                        note((if (salinDarurat) "Encoder HP ini tidak sanggup mengompres video ini, jadi video asli dikirim apa adanya (tanpa penjernihan). " else "") + "Video asli dipertahankan: ${rp.ringkas}. Tidak ada encode ulang." +
                             if (rp.peringatan.isNotEmpty()) " Catatan: ${rp.peringatan.joinToString("; ")}." else "")
                         if (riwayatEncoder.isNotEmpty()) {
                             detailEksporTerakhir = riwayatEncoder.joinToString("\n\n---\n\n").take(10000)

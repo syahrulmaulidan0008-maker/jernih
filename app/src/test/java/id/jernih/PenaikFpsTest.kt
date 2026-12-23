@@ -195,4 +195,13 @@ class PenaikFpsTest {
     fun tanggaResolusiMulaiDariUkuranSumberBilaAsli() {
         assertEquals(listOf(0, 540, 480, 360), NaikFpsRumus.tanggaSisi(0, 720))
     }
+
+    @Test
+    fun laporanDipotongDariDepanBukanBelakang() {
+        val panjang = "a".repeat(100) + "GALAT-TERBARU"
+        val hasil = Diagnostik.potongAkhir(panjang, 20)
+        assertTrue(hasil.endsWith("GALAT-TERBARU"))
+        assertTrue(hasil.length < panjang.length + 20)
+        assertEquals("pendek", Diagnostik.potongAkhir("pendek", 20))
+    }
 }

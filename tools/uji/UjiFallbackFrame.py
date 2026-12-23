@@ -55,7 +55,7 @@ for forbidden in ("DeblokEffect(", "SkalaEffect(", "efek(atur"):
 # Mode Maksimal: tidak pernah menurunkan resolusi/fps, berakhir dengan salinan video asli.
 assert "private fun resAktif() = Perencana.resolusiAktif(maksimal, resIdx)" in main
 assert "private fun fpsAktif() = Perencana.fpsAktif(maksimal, fpsIdx)" in main
-assert "salinDarurat = true" in main and "profil == null && maksimal && !pratinjau" in main
+assert "salinDarurat = true" in main and "profil == null && !pratinjau" in main
 assert "private val profilMaksimal = listOf(" in strategy
 for t in range(4):
     assert f"Profil({t}, null, null, Jalur." in strategy.split("profilMaksimal")[1], t
@@ -161,3 +161,11 @@ assert "NaikFpsRumus.tanggaSisi(opsi.sisiPendek, min(ws, hs))" in naik and "priv
 assert "fun ringkasKemampuan(ws: Int, hs: Int, opsi: Opsi)" in naik and "synchronized(kunciEncoder)" in naik
 assert "ringkasKemampuan(info.lebar, info.tinggi, opsiUji)" in main
 print("PASS: tangga resolusi otomatis dan uji encoder")
+
+# Laporan diagnostik dan jaring pengaman kirim video asli.
+diag = (root / "app/src/main/java/id/jernih/Diagnostik.kt").read_text(encoding="utf-8")
+assert "fun laporan(ctx: Context" in diag and "maxSupportedInstances" in diag and "--pid=" in diag
+assert "Diagnostik.bagikan(this, teks)" in main and "setNegativeButton(\"Bagikan laporan\")" in main
+assert "if (profil == null && !pratinjau && klipUtuhSumber(startUs, lenMs))" in main, "kirim video asli harus berlaku di semua mode"
+assert 'name="laporan"' in (root / "app/src/main/res/xml/file_paths.xml").read_text(encoding="utf-8")
+print("PASS: laporan diagnostik dan jaring pengaman video asli")
