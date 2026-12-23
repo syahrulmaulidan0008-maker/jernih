@@ -588,7 +588,7 @@ class MainActivity : Activity(), wa.Events {
         hero.addView(KGerak(this, R.raw.g_home, R.drawable.still_home), FrameLayout.LayoutParams(sisiHero, sisiHero, Gravity.END or Gravity.CENTER_VERTICAL).apply { rightMargin = -d(26) })
         hero.addView(judul, FrameLayout.LayoutParams(-2, -2, Gravity.START or Gravity.CENTER_VERTICAL))
         root.addView(hero, lp(-1, d(194)).apply { topMargin = d(4) })
-        val sub = TextView(this).apply { text = "Resolusi dan bitrate pas, tidak burik di WhatsApp."; textSize = 13.5f; typeface = Rupa.biasa; setTextColor(redup) }
+        val sub = TextView(this).apply { text = "Resolusi dan bitrate pas,\ntidak burik di WhatsApp."; textSize = 13.5f; typeface = Rupa.biasa; setTextColor(redup) }
         root.addView(sub, lp(-1, -2).apply { bottomMargin = d(6) })
         val b1 = button("Pilih video", true, root, 0f, Ikon.VIDEO) { galeri(2) }
         val b2 = Rupa.barisPilih(this, R.drawable.fit_image, "Pilih foto", "Dijernihkan dengan AI") { galeri(1) }
