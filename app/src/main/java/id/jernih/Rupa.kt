@@ -303,3 +303,109 @@ class KPembuka(ctx: Context, private val video: Int, private val selesai: () -> 
     override fun onSurfaceTextureUpdated(s: SurfaceTexture) {}
     override fun onDetachedFromWindow() { removeCallbacks(batas); lepas(); super.onDetachedFromWindow() }
 }
+
+/** Tombol kirim yang sekaligus bilah progres: terisi dari kiri ke kanan, lalu hijau, merah, atau kuning. */
+class KTombolKirim(ctx: Context) : View(ctx) {
+    private enum class Keadaan { SIAP, JALAN, TERKIRIM, GAGAL, CEK }
+    private var keadaan = Keadaan.SIAP
+    private var sasaran = 0
+    private var tampak = 0f
+    private var gerak: android.animation.ValueAnimator? = null
+    private val cat = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val jalur = android.graphics.Path()
+    private val pesawat = android.graphics.Path()
+    private val kapsul = android.graphics.RectF()
+    private fun dp(v: Float) = v * resources.displayMetrics.density
+
+    init { isClickable = true; isFocusable = true; contentDescription = "Kirim ke Status"; tekan() }
+
+    /** Hanya boleh mengirim bila belum mengirim atau kiriman sebelumnya pasti gagal. */
+    val bisaKirim get() = keadaan == Keadaan.SIAP || keadaan == Keadaan.GAGAL
+
+    fun jalan(persen: Int) {
+        if (keadaan != Keadaan.JALAN) { keadaan = Keadaan.JALAN; gerak?.cancel(); tampak = 0f; sasaran = -1 }
+        val p = persen.coerceIn(0, 100)
+        if (p != sasaran) {
+            sasaran = p
+            gerak?.cancel()
+            gerak = android.animation.ValueAnimator.ofFloat(tampak, p.toFloat()).apply {
+                duration = 450; interpolator = android.view.animation.LinearInterpolator()
+                addUpdateListener { tampak = it.animatedValue as Float; invalidate() }
+                start()
+            }
+        }
+        invalidate()
+    }
+
+    fun akhir(status: StatusKirim) {
+        gerak?.cancel()
+        keadaan = when (status) { StatusKirim.TERKONFIRMASI -> Keadaan.TERKIRIM; StatusKirim.GAGAL -> Keadaan.GAGAL; StatusKirim.PERLU_DICEK -> Keadaan.CEK }
+        contentDescription = tulisan()
+        invalidate()
+    }
+
+    private fun tulisan(): String = when (keadaan) {
+        Keadaan.SIAP -> "Kirim ke Status"
+        Keadaan.JALAN -> (if (tampak < 75f) "Mengunggah " else "Memproses ") + tampak.toInt() + "%"
+        Keadaan.TERKIRIM -> "\u2713  Terkirim"
+        Keadaan.GAGAL -> "\u21BB  Gagal, ketuk untuk coba lagi"
+        Keadaan.CEK -> "Cek dulu Status di WhatsApp"
+    }
+
+    private fun isiTeks(c: Canvas, s: String, warna: Int, kapsulAtas: Float, kapsulBawah: Float) {
+        cat.shader = null; cat.style = Paint.Style.FILL; cat.color = warna
+        cat.typeface = Rupa.tebal; cat.textSize = dp(15f)
+        val ikon = if (keadaan == Keadaan.SIAP) dp(28f) else 0f
+        val muat = width - dp(32f) - ikon
+        if (cat.measureText(s) > muat) cat.textSize = cat.textSize * muat / cat.measureText(s)
+        val lebar = cat.measureText(s) + ikon
+        val x = (width - lebar) / 2f; val cy = (kapsulAtas + kapsulBawah) / 2f
+        if (keadaan == Keadaan.SIAP) {
+            val u = dp(18f); val y = cy - u / 2
+            pesawat.reset()
+            pesawat.moveTo(x + u, y); pesawat.lineTo(x, y + u * 0.42f); pesawat.lineTo(x + u * 0.42f, y + u * 0.58f)
+            pesawat.lineTo(x + u * 0.58f, y + u); pesawat.close()
+            cat.style = Paint.Style.STROKE; cat.strokeWidth = dp(2f); cat.strokeJoin = Paint.Join.ROUND
+            c.drawPath(pesawat, cat); c.drawLine(x + u * 0.42f, y + u * 0.58f, x + u, y, cat)
+            cat.style = Paint.Style.FILL
+        }
+        c.drawText(s, x + ikon, cy - (cat.descent() + cat.ascent()) / 2, cat)
+    }
+
+    override fun onDraw(c: Canvas) {
+        val tepi = dp(5f)
+        kapsul.set(tepi, tepi, width - tepi, height - tepi)
+        val r = kapsul.height() / 2
+        cat.shader = null; cat.style = Paint.Style.FILL; cat.color = android.graphics.Color.argb(76, 120, 165, 255)
+        c.drawRoundRect(0f, 0f, width.toFloat(), height.toFloat(), height / 2f, height / 2f, cat)
+        cat.color = android.graphics.Color.parseColor("#D5E2FF"); c.drawRoundRect(kapsul, r, r, cat)
+        val s = tulisan()
+        if (keadaan == Keadaan.JALAN) isiTeks(c, s, android.graphics.Color.parseColor("#0A2F8F"), kapsul.top, kapsul.bottom)
+
+        val (atas, bawah) = when (keadaan) {
+            Keadaan.TERKIRIM -> "#1AA878" to "#0F7D59"
+            Keadaan.GAGAL -> "#E0526A" to "#BD2F49"
+            Keadaan.CEK -> "#B9810F" to "#8F6200"
+            else -> "#1F6BFF" to "#0046E0"
+        }
+        val batas = if (keadaan == Keadaan.JALAN) kapsul.left + kapsul.width() * tampak / 100f else kapsul.right
+        c.save()
+        jalur.reset(); jalur.addRoundRect(kapsul, r, r, android.graphics.Path.Direction.CW); c.clipPath(jalur)
+        c.clipRect(kapsul.left, kapsul.top, batas, kapsul.bottom)
+        cat.shader = android.graphics.LinearGradient(0f, kapsul.top, 0f, kapsul.bottom, android.graphics.Color.parseColor(atas), android.graphics.Color.parseColor(bawah), android.graphics.Shader.TileMode.CLAMP)
+        c.drawRect(kapsul, cat)
+        isiTeks(c, s, android.graphics.Color.WHITE, kapsul.top, kapsul.bottom)
+        if (keadaan == Keadaan.JALAN) {
+            // kilau yang terus bergerak ke kanan selama mengirim
+            val lebar = dp(70f)
+            val x = kapsul.left - lebar + (kapsul.width() + lebar) * (android.os.SystemClock.uptimeMillis() % 1300L) / 1300f
+            cat.shader = android.graphics.LinearGradient(x, 0f, x + lebar, 0f, intArrayOf(0x00FFFFFF, 0x80FFFFFF.toInt(), 0x00FFFFFF), null, android.graphics.Shader.TileMode.CLAMP)
+            c.drawRect(x, kapsul.top, x + lebar, kapsul.bottom, cat)
+            postInvalidateOnAnimation()
+        }
+        c.restore()
+        cat.shader = null
+    }
+
+    override fun onDetachedFromWindow() { gerak?.cancel(); super.onDetachedFromWindow() }
+}

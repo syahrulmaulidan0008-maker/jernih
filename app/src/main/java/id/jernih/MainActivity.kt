@@ -2244,8 +2244,11 @@ class MainActivity : Activity(), wa.Events {
     }
 
     private var layarHasil: View? = null
+    private var tombolKirim: KTombolKirim? = null
+    private var ketTombol: TextView? = null
     private var chipTab: KChips? = null
-    private fun tutupHasil() { layarHasil?.let { isi.removeView(it) }; layarHasil = null }
+    private fun tutupHasil() {
+        tombolKirim = null; ketTombol = null layarHasil?.let { isi.removeView(it) }; layarHasil = null }
 
     /** "Video siap dibagikan": muncul setelah diproses, sebelum dikirim. Semua angka dibaca dari berkas hasil. */
     /** Cuplikan dari tengah video: frame detik ke-0 sering hitam. */
@@ -2319,7 +2322,14 @@ class MainActivity : Activity(), wa.Events {
             setOnFocusChangeListener { _, ada -> bgEt.fokus = if (ada) 1f else 0f }
         }
         kol.addView(et, lp(-1, -2).apply { topMargin = d(8) })
-        button("Kirim ke Status", true, kol, 0f, Ikon.KIRIM) { val cap = et.text.toString(); tutupHasil(); send(cap) }
+        val tk = KTombolKirim(this)
+        val ketKirimTombol = TextView(this).apply { textSize = 13f; typeface = Rupa.biasa; setTextColor(redup); gravity = Gravity.CENTER; minHeight = d(20) }
+        tombolKirim = tk; ketTombol = ketKirimTombol
+        tk.setOnClickListener {
+            if (tk.bisaKirim) { send(et.text.toString()); tampilProgres() }
+        }
+        kol.addView(tk, lp(-1, d(70)).apply { topMargin = d(10) })
+        kol.addView(ketKirimTombol, lp(-1, -2).apply { bottomMargin = d(6) })
         val baris = LinearLayout(this)
         if (isVideo) button("Pratinjau", false, baris, 1f, Ikon.MAIN) { putarHasil() }
         button("Simpan", false, baris, 1f, Ikon.UNDUH) { simpanKeGaleri() }
@@ -2329,6 +2339,7 @@ class MainActivity : Activity(), wa.Events {
         layarHasil = s
         s.alpha = 0f; s.translationY = d(24).toFloat()
         s.animate().alpha(1f).translationY(0f).setDuration(340).setInterpolator(mulus).start()
+        if (Kirim.aktif) tampilProgres()
     }
 
     private fun kirimDialog() {
@@ -3106,6 +3117,17 @@ class MainActivity : Activity(), wa.Events {
     private fun tampilProgres() {
         val kb = kirimBox ?: return
         if (layar != 4) return
+        val tk = tombolKirim
+        if (tk != null) {
+            // Layar "siap dibagikan" terbuka: tombolnya sendiri yang menjadi bilah progres.
+            kb.visibility = View.GONE
+            if (Kirim.aktif) { tk.jalan(Kirim.persen); ketTombol?.text = Kirim.teks; return }
+            val s = Kirim.selesai ?: return
+            Kirim.selesai = null
+            tk.akhir(s); ketTombol?.text = Kirim.pesanAkhir
+            hasil(s, Kirim.pesanAkhir)
+            return
+        }
         if (Kirim.aktif) {
             kb.visibility = View.VISIBLE
             pbKirim?.set(Kirim.persen)
