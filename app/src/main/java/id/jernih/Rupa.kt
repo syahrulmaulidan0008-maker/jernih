@@ -135,7 +135,7 @@ class KGerak(ctx: Context, private val gerak: Int, diam: Int) : ImageView(ctx) {
 }
 
 /**
- * Video ikon di beranda, diputar decoder perangkat keras. Latar videonya putih; dilebur dengan DARKEN
+ * Video ikon di beranda, diputar decoder perangkat keras. Latar videonya putih; dilebur dengan MULTIPLY
  * sehingga putihnya mengikuti warna latar aplikasi. Hanya diputar bila tidak ada ekspor atau unggah berjalan.
  */
 class KVideoIkon(ctx: Context, private val video: Int, poster: Int) : FrameLayout(ctx), TextureView.SurfaceTextureListener {
@@ -148,9 +148,8 @@ class KVideoIkon(ctx: Context, private val video: Int, poster: Int) : FrameLayou
         tekstur.surfaceTextureListener = this
         addView(tekstur, LayoutParams(-1, -1))
         addView(diam, LayoutParams(-1, -1))
-        // Android 7-8 tidak mendukung DARKEN pada lapisan perangkat keras, jadi di sana dipakai MULTIPLY.
-        val lebur = if (android.os.Build.VERSION.SDK_INT >= 28) android.graphics.PorterDuff.Mode.DARKEN else android.graphics.PorterDuff.Mode.MULTIPLY
-        setLayerType(View.LAYER_TYPE_HARDWARE, Paint().apply { xfermode = android.graphics.PorterDuffXfermode(lebur) })
+        // MULTIPLY didukung lapisan perangkat keras di semua versi Android.
+        setLayerType(View.LAYER_TYPE_HARDWARE, Paint().apply { xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.MULTIPLY) })
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
     }
 

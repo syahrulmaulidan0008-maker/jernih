@@ -606,7 +606,7 @@ class MainActivity : Activity(), wa.Events {
         root.addView(View(this), lp(1, 0, 1f))
         val ket = text("Baru diunggah saat kamu menekan Kirim.", 12f, redup)
         ket.setPadding(0, d(8), 0, 0)
-        masuk(listOf(atas, hero, sub, b1, b2, fitur, ket))
+        masuk(listOf(atas, judul, sub, b1, b2, fitur, ket))
     }
 
     /** Item bilah bawah: 0 Beranda, 1 Galeri, 2 Status, 3 Tentang. */
