@@ -227,9 +227,10 @@ class MainActivity : Activity(), wa.Events {
         host.addView(isi, FrameLayout.LayoutParams(-1, -1))
         konten = FrameLayout(this)
         isi.addView(konten, FrameLayout.LayoutParams(-1, -1))
-        if (prefs.getBoolean("tertaut", false)) { linked = true; home() } else splash()
+        if (prefs.getBoolean("tertaut", false)) { linked = true; bukaTabTerakhir() } else splash()
+        if (b == null) tampilPembuka()
         pewaktu.postDelayed({ if (!linked && layar == 0) connectScreen() }, 12000)
-        thread { safe { Wa.start(filesDir.absolutePath, this) } }
+        thread { safe { Wa.start(filesDir.absolutePath, this) }; runOnUiThread { if (layar == 6 && !isFinishing) statusScreen() } }
     }
 
     override fun onResume() {
@@ -253,11 +254,12 @@ class MainActivity : Activity(), wa.Events {
     override fun onStop() { terlihat = false; player?.pause(); pemutarAsli?.pause(); pemutarHasil?.pause(); super.onStop() }
 
     override fun onBackPressed() {
+        pembuka?.let { it.tutup(); return }
         if (layarHasil != null) { tutupHasil(); return }
         when (layar) {
             4 -> kembali()
-            5 -> if (galeriKode != 0) naikFps() else home()
-            7, 8 -> home()
+            5 -> if (galeriKode != 0) naikFps() else mundur()
+            6, 7, 8 -> mundur()
             9 -> naikFps()
             2 -> { hentiLayanan(); connectScreen() }
             else -> super.onBackPressed()
@@ -564,6 +566,7 @@ class MainActivity : Activity(), wa.Events {
     }
 
     private fun home() {
+        catatTab(0)
         if (!linked) { connectScreen(); return }
         layar = 3
         screen(null, scroll = true, withInfo = false, nav = 0)
@@ -610,6 +613,49 @@ class MainActivity : Activity(), wa.Events {
     }
 
     /** Item bilah bawah: 0 Beranda, 1 Galeri, 2 Status, 3 Tentang. */
+    private var pembuka: KPembuka? = null
+
+    private fun tampilPembuka() {
+        val kini = System.currentTimeMillis()
+        if (kini - prefs.getLong("pembukaTerakhir", 0L) in 0 until 6 * 60 * 60 * 1000L) return
+        prefs.edit().putLong("pembukaTerakhir", kini).apply()
+        val biru = Color.parseColor("#0A4BDD")
+        val p = KPembuka(this, R.raw.v_buka) {
+            pembuka?.let { host.removeView(it) }; pembuka = null
+            warnaBilah(Tema.ink0, true)
+        }
+        pembuka = p
+        warnaBilah(biru, false)
+        host.addView(p, FrameLayout.LayoutParams(-1, -1))
+    }
+
+    private fun warnaBilah(warna: Int, terang: Boolean) {
+        window.statusBarColor = warna; window.navigationBarColor = warna
+        if (Build.VERSION.SDK_INT >= 23) window.decorView.systemUiVisibility =
+            if (terang) View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR else 0
+    }
+
+    /** Urutan tab yang pernah dibuka; tombol kembali menelusurinya mundur. */
+    private val riwayat = ArrayList<Int>()
+
+    private fun catatTab(i: Int) {
+        if (riwayat.isEmpty() && i != 0) riwayat.add(0)
+        riwayat.remove(i)
+        riwayat.add(i)
+        prefs.edit().putInt("tabTerakhir", i).apply()
+    }
+
+    private fun bukaTab(i: Int) {
+        when (i) { 1 -> galeri(0); 2 -> statusScreen(); 3 -> naikFps(); 4 -> tentang(); else -> home() }
+    }
+
+    private fun bukaTabTerakhir() = bukaTab(prefs.getInt("tabTerakhir", 0))
+
+    private fun mundur() {
+        if (riwayat.isNotEmpty()) riwayat.removeAt(riwayat.lastIndex)
+        bukaTab(riwayat.lastOrNull() ?: 0)
+    }
+
     private fun navPilih(i: Int): Boolean {
         when (i) {
             0 -> if (layar != 3) home() else return false
@@ -710,8 +756,9 @@ class MainActivity : Activity(), wa.Events {
     } catch (e: Throwable) { emptyList() }
 
     private fun statusScreen() {
+        catatTab(2)
         layar = 6
-        screen("Status terkirim", scroll = true, withInfo = true, back = true, nav = 2, aksiKembali = { home() })
+        screen("Status terkirim", scroll = true, withInfo = true, back = true, nav = 2, aksiKembali = { mundur() })
         root.removeView(info)
         root.addView(KGerak(this, R.raw.g_sent, R.drawable.still_sent), lp(d(220), d(220)))
         info.text = "Status aktif 24 jam. Di sini kamu bisa menariknya lebih cepat."
@@ -775,8 +822,9 @@ class MainActivity : Activity(), wa.Events {
         Toast.makeText(this, "Tunggu video yang sedang diolah selesai, atau batalkan dulu.", Toast.LENGTH_SHORT).show()
 
     private fun naikFps() {
+        catatTab(3)
         layar = 8
-        screen("Naikkan FPS (Beta)", scroll = true, withInfo = false, back = true, nav = 3, aksiKembali = { home() })
+        screen("Naikkan FPS (Beta)", scroll = true, withInfo = false, back = true, nav = 3, aksiKembali = { mundur() })
         root.addView(Rupa.seni(this, R.drawable.art_fps), lp(-1, d(190)))
         FpsKerja.pendengar = fpsPendengar
         fpsRenderGaleri = null
@@ -1085,8 +1133,9 @@ class MainActivity : Activity(), wa.Events {
 
     // ---------- Tentang, pembaruan, dan kontak admin ----------
     private fun tentang() {
+        catatTab(4)
         layar = 7
-        screen("Tentang Pixora", scroll = true, withInfo = false, back = true, nav = 4, aksiKembali = { home() })
+        screen("Tentang Pixora", scroll = true, withInfo = false, back = true, nav = 4, aksiKembali = { mundur() })
         root.addView(Rupa.seni(this, R.drawable.art_about), lp(-1, d(200)))
         text("Pixora", 23f).apply { typeface = Rupa.tebal; setPadding(0, 0, 0, 0) }
         text("Video Status-mu, kini jernih.\nVersi ${Pembaruan.versiTerpasang(this)}", 13f, redup)
@@ -1275,7 +1324,7 @@ class MainActivity : Activity(), wa.Events {
             .setDanger().show()
     }
 
-    private fun keluarEditor() { batalEkspor(); player?.release(); player = null; lepasPemutarHasil(); vEfek = null; vDeblok = null; modePreview = ModePreview.NONE; resetMedia(); home() }
+    private fun keluarEditor() { batalEkspor(); player?.release(); player = null; lepasPemutarHasil(); vEfek = null; vDeblok = null; modePreview = ModePreview.NONE; resetMedia(); bukaTab(riwayat.lastOrNull() ?: 0) }
 
     private fun layarNyala(on: Boolean) {
         val flag = android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
@@ -1372,8 +1421,9 @@ class MainActivity : Activity(), wa.Events {
     private var galeriKode = 0
 
     private fun galeri(filter: Int, kode: Int = 0) {
+        if (kode == 0) catatTab(1)
         layar = 5; galeriFilter = filter; galeriKode = kode
-        screen(if (kode == 0) "Pilih media" else "Pilih video", scroll = false, withInfo = false, back = true, nav = if (kode == 0) 1 else 3, aksiKembali = { if (kode == 0) home() else naikFps() })
+        screen(if (kode == 0) "Pilih media" else "Pilih video", scroll = false, withInfo = false, back = true, nav = if (kode == 0) 1 else 3, aksiKembali = { if (kode == 0) mundur() else naikFps() })
         root.clipChildren = true
         val seniGaleri = Rupa.seni(this, R.drawable.art_gal)
         if (resources.displayMetrics.heightPixels / resources.displayMetrics.density >= 600) root.addView(seniGaleri, lp(-1, d(120)))
@@ -3152,7 +3202,7 @@ class MainActivity : Activity(), wa.Events {
     override fun loggedOut() = runOnUiThread {
         linked = false; terhubung = false
         prefs.edit().putBoolean("tertaut", false).apply()
-        thread { safe { Wa.start(filesDir.absolutePath, this) } }
+        thread { safe { Wa.start(filesDir.absolutePath, this) }; runOnUiThread { if (layar == 6 && !isFinishing) statusScreen() } }
         if (layar == 4 || layar == 5) Toast.makeText(this, "Tautan WhatsApp terputus. Tautkan ulang setelah selesai.", Toast.LENGTH_LONG).show()
         else connectScreen()
     }

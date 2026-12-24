@@ -139,9 +139,8 @@ class KGerak(ctx: Context, private val gerak: Int, diam: Int) : ImageView(ctx) {
  * sehingga putihnya mengikuti warna latar aplikasi. Hanya diputar bila tidak ada ekspor atau unggah berjalan.
  */
 class KVideoIkon(ctx: Context, private val video: Int, poster: Int) : FrameLayout(ctx), TextureView.SurfaceTextureListener {
-    private var pemutar: MediaPlayer? = null
-    private var permukaan: Surface? = null
-    private val diam = Rupa.seni(ctx, poster)
+    private var pemutar: androidx.media3.exoplayer.ExoPlayer? = null
+        private val diam = Rupa.seni(ctx, poster)
     private val tekstur = TextureView(ctx)
 
     init {
@@ -156,26 +155,28 @@ class KVideoIkon(ctx: Context, private val video: Int, poster: Int) : FrameLayou
     override fun onSurfaceTextureAvailable(s: SurfaceTexture, w: Int, h: Int) {
         if (Kirim.aktif || FpsKerja.aktif) return
         try {
-            val sf = Surface(s); permukaan = sf
-            val p = MediaPlayer(); pemutar = p
-            resources.openRawResourceFd(video).use { p.setDataSource(it.fileDescriptor, it.startOffset, it.length) }
-            p.setSurface(sf); p.isLooping = true; p.setVolume(0f, 0f)
-            p.setOnInfoListener { _, apa, _ -> if (apa == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) diam.visibility = View.INVISIBLE; false }
-            p.setOnErrorListener { _, _, _ -> lepas(); true }
-            p.setOnPreparedListener { if (pemutar === it) it.start() }
-            p.prepareAsync()
+            val p = androidx.media3.exoplayer.ExoPlayer.Builder(context).build(); pemutar = p
+            p.setVideoTextureView(tekstur)
+            p.setMediaItem(androidx.media3.common.MediaItem.fromUri(android.net.Uri.parse("android.resource://${context.packageName}/$video")))
+            p.repeatMode = androidx.media3.common.Player.REPEAT_MODE_ONE
+            p.volume = 0f
+            p.addListener(object : androidx.media3.common.Player.Listener {
+                override fun onRenderedFirstFrame() { diam.visibility = View.INVISIBLE }
+                override fun onPlayerError(error: androidx.media3.common.PlaybackException) { post { lepas() } }
+            })
+            p.prepare(); p.play()
         } catch (e: Throwable) { lepas() }
     }
 
     private fun lepas() {
         try { pemutar?.release() } catch (e: Throwable) {}
-        pemutar = null; permukaan?.release(); permukaan = null
+        pemutar = null
         diam.visibility = View.VISIBLE
     }
 
     override fun onWindowVisibilityChanged(visibility: Int) {
         super.onWindowVisibilityChanged(visibility)
-        try { if (visibility == View.VISIBLE) pemutar?.start() else pemutar?.pause() } catch (e: Throwable) {}
+        try { if (visibility == View.VISIBLE) pemutar?.play() else pemutar?.pause() } catch (e: Throwable) {}
     }
 
     override fun onSurfaceTextureSizeChanged(s: SurfaceTexture, w: Int, h: Int) {}
@@ -244,4 +245,61 @@ class KPutarHasil(ctx: Context, private val berkas: java.io.File) : FrameLayout(
     override fun onSurfaceTextureSizeChanged(s: SurfaceTexture, w: Int, h: Int) {}
     override fun onSurfaceTextureDestroyed(s: SurfaceTexture): Boolean { lepas(); return true }
     override fun onSurfaceTextureUpdated(s: SurfaceTexture) {}
+}
+
+/** Video pembuka layar penuh. Selesai sendiri, bisa dilewati dengan sekali ketuk, dan tidak pernah menahan aplikasi. */
+class KPembuka(ctx: Context, private val video: Int, private val selesai: () -> Unit) : FrameLayout(ctx), TextureView.SurfaceTextureListener {
+    private var pemutar: MediaPlayer? = null
+    private var permukaan: Surface? = null
+    private var tuntas = false
+    private val tekstur = TextureView(ctx)
+    private val batas = Runnable { tutup() }
+
+    init {
+        setBackgroundColor(android.graphics.Color.parseColor("#0A4BDD"))
+        isClickable = true
+        contentDescription = "Pembuka Pixora. Ketuk untuk melewati."
+        tekstur.surfaceTextureListener = this
+        tekstur.alpha = 0f
+        addView(tekstur, LayoutParams(-1, -1, android.view.Gravity.CENTER))
+        setOnClickListener { tutup() }
+        postDelayed(batas, 4000)
+    }
+
+    fun tutup() {
+        if (tuntas) return
+        tuntas = true
+        removeCallbacks(batas)
+        animate().alpha(0f).setDuration(260).withEndAction { lepas(); selesai() }.start()
+    }
+
+    override fun onSurfaceTextureAvailable(s: SurfaceTexture, w: Int, h: Int) {
+        try {
+            val sf = Surface(s); permukaan = sf
+            val p = MediaPlayer(); pemutar = p
+            resources.openRawResourceFd(video).use { p.setDataSource(it.fileDescriptor, it.startOffset, it.length) }
+            p.setSurface(sf); p.setVolume(0f, 0f)
+            p.setOnVideoSizeChangedListener { _, vw, vh ->
+                if (vw > 0 && vh > 0 && width > 0 && height > 0) {
+                    val k = maxOf(width.toFloat() / vw, height.toFloat() / vh)
+                    tekstur.layoutParams = LayoutParams((vw * k).toInt(), (vh * k).toInt(), android.view.Gravity.CENTER)
+                }
+            }
+            p.setOnInfoListener { _, apa, _ -> if (apa == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) tekstur.alpha = 1f; false }
+            p.setOnCompletionListener { tutup() }
+            p.setOnErrorListener { _, _, _ -> tutup(); true }
+            p.setOnPreparedListener { if (pemutar === it) it.start() }
+            p.prepareAsync()
+        } catch (e: Throwable) { tutup() }
+    }
+
+    private fun lepas() {
+        try { pemutar?.release() } catch (e: Throwable) {}
+        pemutar = null; permukaan?.release(); permukaan = null
+    }
+
+    override fun onSurfaceTextureSizeChanged(s: SurfaceTexture, w: Int, h: Int) {}
+    override fun onSurfaceTextureDestroyed(s: SurfaceTexture): Boolean { lepas(); return true }
+    override fun onSurfaceTextureUpdated(s: SurfaceTexture) {}
+    override fun onDetachedFromWindow() { removeCallbacks(batas); lepas(); super.onDetachedFromWindow() }
 }
