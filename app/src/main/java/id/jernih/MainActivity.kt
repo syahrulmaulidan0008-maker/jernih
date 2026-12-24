@@ -2248,7 +2248,7 @@ class MainActivity : Activity(), wa.Events {
     private var ketTombol: TextView? = null
     private var chipTab: KChips? = null
     private fun tutupHasil() {
-        tombolKirim = null; ketTombol = null layarHasil?.let { isi.removeView(it) }; layarHasil = null }
+        tombolKirim = null; ketTombol = null; layarHasil?.let { isi.removeView(it) }; layarHasil = null }
 
     /** "Video siap dibagikan": muncul setelah diproses, sebelum dikirim. Semua angka dibaca dari berkas hasil. */
     /** Cuplikan dari tengah video: frame detik ke-0 sering hitam. */
