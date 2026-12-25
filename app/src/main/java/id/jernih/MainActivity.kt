@@ -1299,7 +1299,6 @@ class MainActivity : Activity(), wa.Events {
                 note("Menghapus status...")
                 thread {
                     try {
-                        mulaiLayanan()
                         // Start aman dipanggil berulang; memastikan klien WhatsApp aktif walau aplikasi baru dibuka.
                         Wa.start(filesDir.absolutePath, this)
                         val jumlah = Wa.hapus(id)
@@ -2381,6 +2380,7 @@ class MainActivity : Activity(), wa.Events {
         if (sibuk) return
         val o = orig ?: return
         sibuk = true
+        val urutan = urutanEkspor
         val a = atur
         val (w, h) = targetFoto()
         val kecil = PenjernihAi.cukupKecil(o)
@@ -2402,9 +2402,12 @@ class MainActivity : Activity(), wa.Events {
                     coba -> " AI tidak bisa dijalankan di HP ini, memakai mode klasik."
                     else -> ""
                 }
-                val f = File(cacheDir, "hd.jpg")
+                val f = File(cacheDir, "hd_${System.nanoTime()}.jpg")
                 f.outputStream().use { r.compress(Bitmap.CompressFormat.JPEG, 97, it) }
                 runOnUiThread {
+                    // Dibatalkan atau media sudah diganti selagi memproses: buang hasilnya.
+                    if (urutan != urutanEkspor) { f.delete(); return@runOnUiThread }
+                    cacheDir.listFiles()?.forEach { if (it.name.startsWith("hd_") && it.name != f.name) it.delete() }
                     sibuk = false
                     gen++
                     cmp?.set(o, r)
@@ -2415,7 +2418,7 @@ class MainActivity : Activity(), wa.Events {
                     kirimSetelah = false; simpanSetelah = false
                     if (lanjutKirim) kirimDialog() else if (lanjutSimpan) simpanKeGaleri()
                 }
-            } catch (e: Throwable) { sibuk = false; kirimSetelah = false; simpanSetelah = false; note("Gagal: ${ramah(e)}") }
+            } catch (e: Throwable) { runOnUiThread { if (urutan == urutanEkspor) { sibuk = false; kirimSetelah = false; simpanSetelah = false; note("Gagal: ${ramah(e)}") } } }
         }
     }
 
@@ -2551,6 +2554,7 @@ class MainActivity : Activity(), wa.Events {
             return
         }
         sibuk = true
+        val urutanIni = urutanEkspor
         layarNyala(true)
         mulaiProses()
         // Pemutar dilepas dulu: decoder dan GPU yang dipakai berbarengan membuat proses macet.
@@ -2737,7 +2741,7 @@ class MainActivity : Activity(), wa.Events {
                     gagal = e
                 }
                 runOnUiThread {
-                    if (media != u) { f.delete(); beres(); return@runOnUiThread }
+                    if (urutanIni != urutanEkspor || media != u) { f.delete(); return@runOnUiThread }
                     if (gagal != null || hasil?.ok != true) {
                         f.delete()
                         beres()
@@ -2819,7 +2823,7 @@ class MainActivity : Activity(), wa.Events {
                             android.util.Log.e("PixoraExport", "Pemeriksaan pasca-ekspor gagal", e)
                         }
                         runOnUiThread {
-                            if (media != u) { f.delete(); beres(); return@runOnUiThread }
+                            if (urutanIni != urutanEkspor || media != u) { f.delete(); return@runOnUiThread }
                             val lanjutKirim = kirimSetelah
                             val lanjutSimpan = simpanSetelah
                             kirimSetelah = false; simpanSetelah = false

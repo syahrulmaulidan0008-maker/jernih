@@ -352,7 +352,8 @@ func siapkanPenerima(c *whatsmeow.Client) ([]types.JID, error) {
 			}
 			pn, err := statusPN(ctx, c, jid)
 			if err != nil {
-				return nil, fmt.Errorf("gagal menormalkan kontak WhatsApp: %w", err)
+				// Grup, atau kontak LID tanpa nomor: dilewati. Audiens hanya bisa berkurang, tidak bertambah.
+				continue
 			}
 			if _, dikecualikan := blacklist[pn]; dikecualikan {
 				continue
