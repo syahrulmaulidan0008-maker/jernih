@@ -29,6 +29,7 @@ class ItemGaleri(val uri: Uri, val video: Boolean, val tanggal: Long, val durasi
 
 object GaleriData {
     private val cache = LruCache<String, Bitmap>(120)
+    val pemuat: java.util.concurrent.ExecutorService = Executors.newFixedThreadPool(3)
 
     fun muat(ctx: Context, maks: Int = 900): List<ItemGaleri> {
         val out = ArrayList<ItemGaleri>()
@@ -95,7 +96,7 @@ object GaleriData {
 }
 
 class GaleriAdapter(private val ctx: Context, var data: List<ItemGaleri>, private val sisi: Int) : BaseAdapter() {
-    private val ex = Executors.newFixedThreadPool(3)
+    private val ex = GaleriData.pemuat
     private val ui = Handler(Looper.getMainLooper())
     private val dens = ctx.resources.displayMetrics.density
     private val sudah = HashSet<Int>()
@@ -111,7 +112,7 @@ class GaleriAdapter(private val ctx: Context, var data: List<ItemGaleri>, privat
         val f = v as FrameLayout
         f.animate().scaleX(0.88f).scaleY(0.88f).setDuration(160).start()
         f.getChildAt(2).animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(240).setInterpolator(OvershootInterpolator(3f))
-            .withEndAction { selesai() }.start()
+            .withEndAction { sibuk = false; selesai() }.start()
     }
 
     override fun getCount() = data.size

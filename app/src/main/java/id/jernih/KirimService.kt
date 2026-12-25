@@ -37,6 +37,8 @@ object Kirim {
     @Volatile var teks = ""
     @Volatile var selesai: StatusKirim? = null
     @Volatile var pesanAkhir = ""
+    /** Penanda berkas hasil yang sedang atau terakhir dikirim. */
+    @Volatile var sumber = ""
     @Volatile var pendengar: (() -> Unit)? = null
     fun mulai() { aktif = true; persen = 0; teks = "Menyiapkan file..."; selesai = null; pesanAkhir = ""; pendengar?.invoke() }
     fun perbarui(p: Int, t: String) { if (p >= persen) persen = p; teks = t; pendengar?.invoke() }

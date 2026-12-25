@@ -3118,7 +3118,7 @@ class MainActivity : Activity(), wa.Events {
         val kb = kirimBox ?: return
         if (layar != 4) return
         val tk = tombolKirim
-        if (tk != null) {
+        if (tk != null && Kirim.sumber == out?.let { tandaBerkas(it) }) {
             // Layar "siap dibagikan" terbuka: tombolnya sendiri yang menjadi bilah progres.
             kb.visibility = View.GONE
             if (Kirim.aktif) { tk.jalan(Kirim.persen); ketTombol?.text = Kirim.teks; return }
@@ -3140,6 +3140,8 @@ class MainActivity : Activity(), wa.Events {
         }
     }
 
+    private fun tandaBerkas(f: File) = "${f.absolutePath}:${f.length()}:${f.lastModified()}"
+
     private fun send(cap: String) {
         val f = out ?: return note(if (isVideo) "Tekan Jernihkan video dulu" else "Tekan Terapkan HD dulu")
         if (Kirim.aktif) { note("Masih mengirim status sebelumnya. Tunggu sampai selesai."); return }
@@ -3152,6 +3154,7 @@ class MainActivity : Activity(), wa.Events {
         val i = Intent(this, KirimService::class.java)
             .putExtra("path", salinan.absolutePath).putExtra("cap", cap).putExtra("video", f.extension == "mp4").putExtra("batas", batas)
         Kirim.pendengar = { runOnUiThread { tampilProgres() } }
+        Kirim.sumber = tandaBerkas(f)
         Kirim.mulai()
         try {
             if (Build.VERSION.SDK_INT >= 26) startForegroundService(i) else startService(i)
