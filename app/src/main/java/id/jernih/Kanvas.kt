@@ -1025,6 +1025,11 @@ class KNavBar(ctx: Context, private val item: List<Pair<Ikon, String>>, aktif: I
     private var aktif = aktif
     private var pos = aktif.toFloat()
     private var lompat = 0f
+    /** Tepi kiri dan kanan kapsul (dalam satuan tab): digerakkan terpisah supaya kapsul melar seperti cairan. */
+    private var tepiKiri = aktif.toFloat()
+    private var tepiKanan = aktif + 1f
+    private val animKiri = ValueAnimator()
+    private val animKanan = ValueAnimator()
     private val cat = Paint(Paint.ANTI_ALIAS_FLAG)
     private val huruf = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Rupa.tebal; textSize = ctx.dp(11f); textAlign = Paint.Align.CENTER }
     private val garis = GambarIkon.cat(ctx, Tema.teks2, 2f)
@@ -1072,6 +1077,20 @@ class KNavBar(ctx: Context, private val item: List<Pair<Ikon, String>>, aktif: I
     /** Memindahkan penanda ke tab [i]. Dipanggil dari dalam (ketukan) maupun dari luar saat layar berganti. */
     fun pilih(i: Int, animasi: Boolean = true) {
         if (i == aktif && abs(pos - i) < 0.001f) return
+        animKiri.cancel(); animKanan.cancel()
+        if (!animasi) { tepiKiri = i.toFloat(); tepiKanan = i + 1f }
+        else {
+            val keKanan = i >= aktif
+            fun gerak(a: ValueAnimator, dari: Float, ke: Float, depan: Boolean, pasang: (Float) -> Unit) {
+                a.setFloatValues(dari, ke)
+                a.duration = if (depan) 280L else 550L
+                a.interpolator = if (depan) android.view.animation.DecelerateInterpolator(1.6f) else android.view.animation.OvershootInterpolator(1.2f)
+                a.removeAllUpdateListeners(); a.addUpdateListener { pasang(it.animatedValue as Float); invalidate() }
+                a.start()
+            }
+            gerak(animKiri, tepiKiri, i.toFloat(), !keKanan) { tepiKiri = it }
+            gerak(animKanan, tepiKanan, i + 1f, keKanan) { tepiKanan = it }
+        }
         val dari = pos; aktif = i
         animPos.cancel()
         if (!animasi) { pos = i.toFloat(); invalidate(); return }
@@ -1098,20 +1117,25 @@ class KNavBar(ctx: Context, private val item: List<Pair<Ikon, String>>, aktif: I
         val iw = (kanan - kiri) / item.size
         cat.style = Paint.Style.FILL
         val lebarTekan = if (tekanIdx >= 0) ctx().dp(2f) else 0f
-        rect.set(kiri + pos * iw + ctx().dp(6f) + lebarTekan, atas + ctx().dp(7f) + lebarTekan, kiri + (pos + 1) * iw - ctx().dp(6f) - lebarTekan, bawah - ctx().dp(7f) - lebarTekan)
-        for (i in 2 downTo 1) {
-            val g = ctx().dp(1.5f * i); cat.color = Tema.alpha(Tema.aksenTerang, 0.045f)
-            c.drawRoundRect(rect.left - g, rect.top - g, rect.right + g, rect.bottom + g, rect.height() / 2f + g, rect.height() / 2f + g, cat)
+        rect.set(kiri + tepiKiri * iw + ctx().dp(5f) + lebarTekan, atas + ctx().dp(6f) + lebarTekan, kiri + tepiKanan * iw - ctx().dp(5f) - lebarTekan, bawah - ctx().dp(6f) - lebarTekan)
+        val rk = rect.height() / 2f
+        // bayangan biru lembut, isi biru transparan seperti kaca, dan tepi putih
+        for (i in 3 downTo 1) {
+            val g = ctx().dp(1.6f * i); cat.color = Color.argb(14, 0, 90, 240)
+            c.drawRoundRect(rect.left - g, rect.top - g + ctx().dp(2f), rect.right + g, rect.bottom + g + ctx().dp(2f), rk + g, rk + g, cat)
         }
-        cat.shader = LinearGradient(0f, rect.top, 0f, rect.bottom, Color.parseColor("#F4F8FF"), Color.parseColor("#C4D8FF"), Shader.TileMode.CLAMP)
-        cat.color = Color.WHITE; c.drawRoundRect(rect, rect.height() / 2f, rect.height() / 2f, cat); cat.shader = null
+        cat.color = Color.WHITE; c.drawRoundRect(rect, rk, rk, cat)
+        cat.shader = LinearGradient(0f, rect.top, 0f, rect.bottom, Color.argb(72, 75, 150, 255), Color.argb(98, 0, 80, 235), Shader.TileMode.CLAMP)
+        c.drawRoundRect(rect, rk, rk, cat); cat.shader = null
+        cat.style = Paint.Style.STROKE; cat.strokeWidth = ctx().dp(1.2f); cat.color = Color.argb(240, 255, 255, 255)
+        c.drawRoundRect(rect, rk, rk, cat); cat.style = Paint.Style.FILL
         for (i in item.indices) {
             val t = 1f - min(1f, abs(pos - i))
-            val col = warna.evaluate(t, Tema.teks2, Tema.aksen) as Int
+            val col = warna.evaluate(t, Tema.teks2, Color.parseColor("#0447D6")) as Int
             val cx = kiri + iw * i + iw / 2f
             val loncat = if (i == aktif) sin(Math.PI * lompat).toFloat() else 0f
-            val cx0 = cx; val cy = atas + ctx().dp(26f) - ctx().dp(3f) * loncat
-            val s = ctx().dp(13f) * (1f + 0.14f * t + 0.18f * loncat)
+            val cx0 = cx; val cy = atas + ctx().dp(26f) - ctx().dp(9f) * loncat
+            val s = ctx().dp(13f) * (1f + 0.14f * t + 0.22f * loncat)
             kotak.set(cx0 - s, cy - s, cx0 + s, cy + s)
             catGbr.colorFilter = if (t < 0.5f) kelabu else null
             catGbr.alpha = (150 + 105 * t).toInt()

@@ -247,61 +247,82 @@ class KPutarHasil(ctx: Context, private val berkas: java.io.File) : FrameLayout(
     override fun onSurfaceTextureUpdated(s: SurfaceTexture) {}
 }
 
-/** Video pembuka layar penuh. Selesai sendiri, bisa dilewati dengan sekali ketuk, dan tidak pernah menahan aplikasi. */
-class KPembuka(ctx: Context, private val video: Int, private val selesai: () -> Unit) : FrameLayout(ctx), TextureView.SurfaceTextureListener {
-    private var pemutar: MediaPlayer? = null
-    private var permukaan: Surface? = null
+/** Pembuka layar penuh tanpa video: huruf "Pixora" bangkit satu per satu, gelombang cahaya, dan garis memuat tipis. */
+class KPembuka(ctx: Context, private val selesai: () -> Unit) : View(ctx) {
+    private val cat = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val huruf = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Rupa.tebal; color = android.graphics.Color.WHITE; textAlign = Paint.Align.CENTER }
+    private var mulai = 0L
     private var tuntas = false
-    private val tekstur = TextureView(ctx)
-    private val batas = Runnable { tutup() }
+    private var latar: android.graphics.Shader? = null
+    private var cahaya: android.graphics.Shader? = null
+    private fun dp(v: Float) = v * resources.displayMetrics.density
 
     init {
-        setBackgroundColor(android.graphics.Color.parseColor("#0A4BDD"))
         isClickable = true
-        contentDescription = "Pembuka Pixora. Ketuk untuk melewati."
-        tekstur.surfaceTextureListener = this
-        tekstur.alpha = 0f
-        addView(tekstur, LayoutParams(-1, -1, android.view.Gravity.CENTER))
+        contentDescription = "Pixora"
         setOnClickListener { tutup() }
-        postDelayed(batas, 4000)
     }
 
     fun tutup() {
         if (tuntas) return
         tuntas = true
-        removeCallbacks(batas)
-        animate().alpha(0f).setDuration(260).withEndAction { lepas(); selesai() }.start()
+        animate().alpha(0f).setDuration(280).withEndAction { selesai() }.start()
     }
 
-    override fun onSurfaceTextureAvailable(s: SurfaceTexture, w: Int, h: Int) {
-        try {
-            val sf = Surface(s); permukaan = sf
-            val p = MediaPlayer(); pemutar = p
-            resources.openRawResourceFd(video).use { p.setDataSource(it.fileDescriptor, it.startOffset, it.length) }
-            p.setSurface(sf); p.setVolume(0f, 0f)
-            p.setOnVideoSizeChangedListener { _, vw, vh ->
-                if (vw > 0 && vh > 0 && width > 0 && height > 0) {
-                    val k = maxOf(width.toFloat() / vw, height.toFloat() / vh)
-                    tekstur.layoutParams = LayoutParams((vw * k).toInt(), (vh * k).toInt(), android.view.Gravity.CENTER)
-                }
-            }
-            p.setOnInfoListener { _, apa, _ -> if (apa == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) tekstur.alpha = 1f; false }
-            p.setOnCompletionListener { tutup() }
-            p.setOnErrorListener { _, _, _ -> tutup(); true }
-            p.setOnPreparedListener { if (pemutar === it) it.start() }
-            p.prepareAsync()
-        } catch (e: Throwable) { tutup() }
+    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
+        latar = android.graphics.LinearGradient(0f, 0f, w * 0.3f, h.toFloat(),
+            intArrayOf(android.graphics.Color.parseColor("#0038C8"), android.graphics.Color.parseColor("#0A57E6"), android.graphics.Color.parseColor("#3590F4")),
+            floatArrayOf(0f, 0.5f, 1f), android.graphics.Shader.TileMode.CLAMP)
+        cahaya = android.graphics.RadialGradient(w / 2f, h / 2f, dp(180f), 0x8C96C8FF.toInt(), 0x0096C8FF, android.graphics.Shader.TileMode.CLAMP)
     }
 
-    private fun lepas() {
-        try { pemutar?.release() } catch (e: Throwable) {}
-        pemutar = null; permukaan?.release(); permukaan = null
-    }
+    /** Kemajuan 0..1 sebuah gerak yang mulai pada [awal] milidetik selama [lama] milidetik. */
+    private fun maju(t: Long, awal: Long, lama: Long) = ((t - awal).toFloat() / lama).coerceIn(0f, 1f)
+    private fun pantul(x: Float): Float { val y = x - 1f; return 1f + y * y * (2.9f * y + 1.9f) }
 
-    override fun onSurfaceTextureSizeChanged(s: SurfaceTexture, w: Int, h: Int) {}
-    override fun onSurfaceTextureDestroyed(s: SurfaceTexture): Boolean { lepas(); return true }
-    override fun onSurfaceTextureUpdated(s: SurfaceTexture) {}
-    override fun onDetachedFromWindow() { removeCallbacks(batas); lepas(); super.onDetachedFromWindow() }
+    override fun onDraw(c: Canvas) {
+        if (mulai == 0L) mulai = android.os.SystemClock.uptimeMillis()
+        val t = android.os.SystemClock.uptimeMillis() - mulai
+        val w = width.toFloat(); val h = height.toFloat()
+        cat.alpha = 255; cat.shader = latar; c.drawRect(0f, 0f, w, h, cat)
+        val g = maju(t, 200, 1400)
+        cat.shader = cahaya; cat.alpha = (255 * g).toInt()
+        c.save(); c.scale(0.4f + 0.6f * g, 0.4f + 0.6f * g, w / 2f, h / 2f); c.drawCircle(w / 2f, h / 2f, dp(180f), cat); c.restore()
+        cat.shader = null
+
+        val nama = "Pixora"
+        huruf.textSize = minOf(dp(62f), w * 0.17f)
+        var x = (w - huruf.measureText(nama)) / 2f
+        val dasar = h / 2f + huruf.textSize * 0.25f
+        for (i in nama.indices) {
+            val s = nama.substring(i, i + 1)
+            val lebar = huruf.measureText(s)
+            val m = maju(t, 250L + i * 80L, 700)
+            val k = maju(t, 1450L + i * 70L, 500)
+            val gelombang = kotlin.math.sin(Math.PI * k).toFloat()
+            val p = pantul(m)
+            huruf.alpha = (255 * minOf(1f, m * 2f)).toInt()
+            if (gelombang > 0f) huruf.setShadowLayer(dp(14f) * gelombang, 0f, 0f, 0xFFFFFFFF.toInt()) else huruf.clearShadowLayer()
+            c.save()
+            c.translate(x + lebar / 2f, dasar + dp(46f) * (1f - p) - dp(7f) * gelombang)
+            c.scale(0.7f + 0.3f * p, p.coerceAtLeast(0.01f))
+            c.drawText(s, 0f, 0f, huruf)
+            c.restore()
+            x += lebar
+        }
+
+        val muncul = maju(t, 500, 400)
+        val isi = maju(t, 600, 1900).let { it * it * (3f - 2f * it) }
+        val kiri = w / 2f - dp(70f); val atas = h / 2f + dp(60f)
+        cat.color = android.graphics.Color.WHITE
+        cat.alpha = (56 * muncul).toInt(); c.drawRoundRect(kiri, atas, kiri + dp(140f), atas + dp(3f), dp(2f), dp(2f), cat)
+        if (isi > 0f) {
+            cat.alpha = 255; c.drawRoundRect(kiri, atas, kiri + dp(140f) * isi, atas + dp(3f), dp(2f), dp(2f), cat)
+            cat.alpha = 70; c.drawCircle(kiri + dp(140f) * isi, atas + dp(1.5f), dp(4f), cat)
+        }
+        if (t >= 2650) tutup()
+        if (!tuntas) postInvalidateOnAnimation()
+    }
 }
 
 /** Tombol kirim yang sekaligus bilah progres: terisi dari kiri ke kanan, lalu hijau, merah, atau kuning. */

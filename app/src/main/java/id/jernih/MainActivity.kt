@@ -616,16 +616,14 @@ class MainActivity : Activity(), wa.Events {
     private var pembuka: KPembuka? = null
 
     private fun tampilPembuka() {
-        val kini = System.currentTimeMillis()
-        if (kini - prefs.getLong("pembukaTerakhir", 0L) in 0 until 6 * 60 * 60 * 1000L) return
-        prefs.edit().putLong("pembukaTerakhir", kini).apply()
-        val biru = Color.parseColor("#0A4BDD")
-        val p = KPembuka(this, R.raw.v_buka) {
+        if (pembuka != null) return
+        val p = KPembuka(this) {
             pembuka?.let { host.removeView(it) }; pembuka = null
             warnaBilah(Tema.ink0, true)
         }
         pembuka = p
-        warnaBilah(biru, false)
+        warnaBilah(Color.parseColor("#0038C8"), false)
+        window.navigationBarColor = Color.parseColor("#3590F4")
         host.addView(p, FrameLayout.LayoutParams(-1, -1))
     }
 
@@ -703,7 +701,7 @@ class MainActivity : Activity(), wa.Events {
             .withEndAction { if (navAktif < 0) bar.visibility = View.GONE }.start()
     }
 
-    private val mulus = android.view.animation.PathInterpolator(0.2f, 0.8f, 0.2f, 1f)
+    private val mulus = android.view.animation.PathInterpolator(0.2f, 0.9f, 0.2f, 1f)
 
     /** Layar lama memudar cepat sambil bergeser sedikit (cuplikan bitmap), supaya tidak bertumpuk dengan layar baru. */
     private fun pudarkanLayarLama(arah: Int) {
@@ -713,7 +711,7 @@ class MainActivity : Activity(), wa.Events {
             konten.draw(android.graphics.Canvas(bmp))
             val iv = ImageView(this).apply { setImageBitmap(bmp); isClickable = false }
             isi.addView(iv, isi.indexOfChild(konten) + 1, FrameLayout.LayoutParams(-1, -1))
-            iv.animate().alpha(0f).translationX(-arah * d(14).toFloat()).setDuration(170).setInterpolator(mulus)
+            iv.animate().alpha(0f).translationX(-arah * d(44).toFloat()).scaleX(0.98f).scaleY(0.98f).setDuration(300).setInterpolator(mulus)
                 .withEndAction { isi.removeView(iv); bmp.recycle() }.start()
         } catch (e: Throwable) { /* tanpa animasi keluar bila memori tidak cukup */ }
     }
@@ -722,8 +720,9 @@ class MainActivity : Activity(), wa.Events {
     private fun masukkanLayarBaru(arah: Int) {
         val wadah = konten.getChildAt(0) ?: return
         wadah.alpha = 0f
-        if (arah != 0) wadah.translationX = arah * d(28).toFloat() else wadah.translationY = d(12).toFloat()
-        wadah.animate().alpha(1f).translationX(0f).translationY(0f).setStartDelay(60).setDuration(360)
+        if (arah != 0) wadah.translationX = arah * d(44).toFloat() else wadah.translationY = d(14).toFloat()
+        wadah.scaleX = 0.98f; wadah.scaleY = 0.98f
+        wadah.animate().alpha(1f).translationX(0f).translationY(0f).scaleX(1f).scaleY(1f).setStartDelay(50).setDuration(500)
             .setInterpolator(mulus).start()
     }
 
@@ -3223,7 +3222,7 @@ class MainActivity : Activity(), wa.Events {
         hentiLayanan()
         if (!linked) {
             linked = true
-            if (layar == 2) getar(longArrayOf(0, 60, 80, 60))
+            if (layar == 2) { getar(longArrayOf(0, 60, 80, 60)); tampilPembuka() }
             if (layar != 4 && layar != 5) home()
         } else if (layar == 0 || layar == 1 || layar == 2) home()
     }
