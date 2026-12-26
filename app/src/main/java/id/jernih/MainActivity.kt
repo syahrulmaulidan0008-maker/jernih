@@ -138,7 +138,13 @@ class MainActivity : Activity(), wa.Events {
     private var resIdx = 1
     /** Mode Maksimal: resolusi dan fps sumber tidak pernah diturunkan. */
     private var maksimal = false
+    /** Di atas ini video asli tidak dikirim otomatis: penerima sering gagal mengunduh atau memutarnya. */
+    private val BATAS_KIRIM_ASLI = 32L * 1024 * 1024
+
     private fun resAktif() = Perencana.resolusiAktif(maksimal, resIdx)
+    /** Ringan adalah bawaan; mati bila pengguna memilih Maksimal atau kualitas asli. */
+    private fun hemat() = !maksimal && resIdx != Perencana.RES_ASLI
+    private var trekAudioSumber = 1
     private fun fpsAktif() = Perencana.fpsAktif(maksimal, fpsIdx)
     private var fpsIdx = 0
     private var aiIdx = 0
@@ -1604,7 +1610,8 @@ class MainActivity : Activity(), wa.Events {
         0,
         modeRes, modeFps, !asliMute, faktorBr,
         Perencana.bpsSumber(sumberVideo()),
-        atur != Atur(0, 0, 0, 0, 0) || presetIdx != 0
+        atur != Atur(0, 0, 0, 0, 0) || presetIdx != 0,
+        hemat()
     )
 
     /** Satu-satunya sumber kebenaran untuk resolusi, fps, bitrate, pratinjau, dan ekspor. */
@@ -1687,24 +1694,26 @@ class MainActivity : Activity(), wa.Events {
     private fun bacaMimeSumber(u: Uri): Pair<String, String> {
         var video = ""
         var audio = ""
+        var trek = 0
         val ex = android.media.MediaExtractor()
         try {
             ex.setDataSource(this, u, null)
             for (i in 0 until ex.trackCount) {
                 val mime = ex.getTrackFormat(i).getString(android.media.MediaFormat.KEY_MIME) ?: continue
                 if (mime.startsWith("video/") && video.isEmpty()) video = mime
-                else if (mime.startsWith("audio/") && audio.isEmpty()) audio = mime
+                else if (mime.startsWith("audio/")) { trek++; if (audio.isEmpty()) audio = mime }
             }
         } catch (_: Throwable) {
         } finally {
             try { ex.release() } catch (_: Throwable) {}
         }
+        trekAudioSumber = maxOf(1, trek)
         return Pair(video, audio)
     }
 
     private fun sumberVideo(): Perencana.Sumber = Perencana.Sumber(
         mimeKontainerSumber, mimeVideoSumber, mimeAudioSumber,
-        vW, vH, fpsAsli, durUs / 1_000_000.0, ukuranSumberByte
+        vW, vH, fpsAsli, durUs / 1_000_000.0, ukuranSumberByte, trekAudioSumber
     )
 
     /** Mengapa video ini tidak bisa dikirim apa adanya (null bila bisa). Dipakai kartu "Kualitas asli". */
@@ -1713,7 +1722,7 @@ class MainActivity : Activity(), wa.Events {
         val netral = atur == Atur(0, 0, 0, 0, 0)
         return Perencana.alasanTidakLangsung(
             sumberVideo(), 0, resAktif(), fpsAktif(), netral,
-            audioAsli = !asliMute && volAsli >= 100, klipUtuh = klipUtuh
+            audioAsli = !asliMute && volAsli >= 100, klipUtuh = klipUtuh, hemat = hemat()
         )
     }
 
@@ -1721,7 +1730,7 @@ class MainActivity : Activity(), wa.Events {
         val t = ketAsli ?: return
         val a = alasanTidakLangsung()
         t.text = if (a == null) "Video ini dikirim apa adanya: tanpa encode ulang, kualitasnya sama persis dengan video di perangkatmu."
-        else "Akan di-encode ulang karena $a. Pixora memakai bitrate minimal sama dengan video asli (1,3x bila ada penajam) agar detail tetap terjaga."
+        else "Akan di-encode ulang karena $a." + if (hemat()) " Mode ringan menjaga frame rate dan mengecilkan ukuran agar lancar di Status." else " Pixora memakai bitrate minimal sama dengan video asli agar detail tetap terjaga."
     }
 
     /** Satu ketukan: tanpa efek, resolusi dan fps asli, tanpa batas ukuran, suara asli penuh. */
@@ -1748,7 +1757,7 @@ class MainActivity : Activity(), wa.Events {
         return Perencana.bolehPertahankanAsli(
             sumberVideo(), batasMb, resAktif(), fpsAktif(), netral,
             audioAsli = !asliMute && volAsli >= 100,
-            klipUtuh = klipUtuh
+            klipUtuh = klipUtuh, hemat = hemat()
         )
     }
 
@@ -2025,15 +2034,29 @@ class MainActivity : Activity(), wa.Events {
         pB.setVideoTextureView(tvB); pB.prepare(); pB.playWhenReady = false
         pemutarAsli = pA; pemutarHasil = pB
         var asliGagal = false
+        // Satu decoder saja: dipakai bila hasil sama dengan asli, atau HP tidak sanggup memutar keduanya.
+        fun satuPemutar() {
+            if (asliGagal) return
+            asliGagal = true
+            try { pA.release() } catch (_: Throwable) {}
+            if (pemutarAsli === pA) pemutarAsli = null
+            tvA.visibility = View.INVISIBLE
+            posisiBanding = 0f; ov.p = 0f; klip.bagianKiri = 0f; ov.invalidate()
+        }
+        var cobaLagi = true
         pA.addListener(object : Player.Listener {
-            override fun onPlayerError(error: PlaybackException) {
-                asliGagal = true
-                runOnUiThread { tvA.visibility = View.INVISIBLE; note("Video asli tidak bisa diputar berdampingan di HP ini, jadi hanya hasil yang ditampilkan.") }
-            }
+            override fun onPlayerError(error: PlaybackException) { pewaktu.post { satuPemutar(); if (pemutarHasil === pB) pB.prepare() } }
         })
         pB.addListener(object : Player.Listener {
-            override fun onPlayerError(error: PlaybackException) { runOnUiThread { note("Hasil tidak bisa diputar di HP ini: ${error.message}") } }
+            override fun onPlayerError(error: PlaybackException) {
+                pewaktu.post {
+                    if (pemutarHasil !== pB) return@post
+                    if (cobaLagi) { cobaLagi = false; satuPemutar(); pB.prepare() }
+                    else note("Pratinjau tidak bisa diputar di HP ini. Videonya tetap bisa dikirim.")
+                }
+            }
         })
+        if (ukuranSumberByte > 0L && f.length() == ukuranSumberByte) pewaktu.post { satuPemutar() }
 
         ov.onTap = {
             if (pB.playbackState == Player.STATE_ENDED) { pB.seekTo(0); pA.seekTo(0); pB.play(); if (!asliGagal) pA.play() }
@@ -2675,7 +2698,8 @@ class MainActivity : Activity(), wa.Events {
             // bukan hanya kegagalan encoder yang terakhir.
             val riwayatBaru = (riwayatEncoder + "Tahap $tahapCadangan gagal: ${detail.take(1400)}").takeLast(5)
             val profil = StrategiEncoder.untukTahap(tahapBerikut, maksimal)
-            if (profil == null && !pratinjau && klipUtuhSumber(startUs, lenMs)) {
+            if (profil == null && !pratinjau && klipUtuhSumber(startUs, lenMs) &&
+                ukuranSumberByte in 1L..BATAS_KIRIM_ASLI && min(vW, vH) <= 1080) {
                 // Jaring pengaman semua mode: bila setiap strategi encoder gagal, kirim video asli apa adanya
                 // daripada berakhir dengan galat.
                 note("Encoder HP ini tidak sanggup mengompres video ini. Mengirim video asli apa adanya...")

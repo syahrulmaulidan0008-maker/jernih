@@ -60,7 +60,8 @@ object Perencana {
         val tinggi: Int,
         val fps: Float,
         val durasiS: Double,
-        val ukuranByte: Long
+        val ukuranByte: Long,
+        val trekAudio: Int = 1
     )
 
     /** Perkiraan bitrate video sumber (bit per detik) dari ukuran file; 0 bila metadata tidak lengkap. */
@@ -82,17 +83,24 @@ object Perencana {
      * dan tidak ada permintaan edit. Pemeriksaan ini sengaja konservatif: bila ragu, encode ulang.
      */
     fun bolehPertahankanAsli(
-        s: Sumber, batasMb: Int, modeRes: Int, modeFps: Int, efekNetral: Boolean, audioAsli: Boolean, klipUtuh: Boolean
-    ): Boolean = alasanTidakLangsung(s, batasMb, modeRes, modeFps, efekNetral, audioAsli, klipUtuh) == null
+        s: Sumber, batasMb: Int, modeRes: Int, modeFps: Int, efekNetral: Boolean, audioAsli: Boolean, klipUtuh: Boolean, hemat: Boolean = false
+    ): Boolean = alasanTidakLangsung(s, batasMb, modeRes, modeFps, efekNetral, audioAsli, klipUtuh, hemat) == null
 
     /**
      * Alasan satu kalimat mengapa video tidak bisa dikirim apa adanya, atau null bila bisa.
      * Dipakai UI supaya pemakai tahu apakah videonya akan di-encode ulang dan kenapa.
      */
     fun alasanTidakLangsung(
-        s: Sumber, batasMb: Int, modeRes: Int, modeFps: Int, efekNetral: Boolean, audioAsli: Boolean, klipUtuh: Boolean
+        s: Sumber, batasMb: Int, modeRes: Int, modeFps: Int, efekNetral: Boolean, audioAsli: Boolean, klipUtuh: Boolean, hemat: Boolean = false
     ): String? {
-        if ((modeRes != RES_OTOMATIS && modeRes != RES_ASLI) || (modeFps != FPS_OTOMATIS && modeFps != FPS_ASLI))
+        // Pilihan 720p bawaan tidak perlu encode ulang bila sumbernya memang sudah 720p ke bawah.
+        val resCocok = hemat && modeRes == RES_720 && min(s.lebar, s.tinggi) <= SISI_RINGAN
+        if (hemat) {
+            if (min(s.lebar, s.tinggi) > SISI_RINGAN) return "resolusi diturunkan ke 720p agar ringan"
+            if (bpsSumber(s) > bitrateRingan(min(s.lebar, s.tinggi), s.fps) * 1.25) return "bitrate video asli terlalu besar untuk Status"
+            if (s.trekAudio > 1) return "video punya lebih dari satu trek suara"
+        }
+        if ((modeRes != RES_OTOMATIS && modeRes != RES_ASLI && !resCocok) || (modeFps != FPS_OTOMATIS && modeFps != FPS_ASLI))
             return "resolusi atau frame rate diubah manual"
         if (!efekNetral) return "ada penajam atau efek yang aktif"
         if (!audioAsli) return "suara diubah (volume atau dimatikan)"
@@ -130,7 +138,9 @@ object Perencana {
         /** Bitrate video sumber (bps), 0 bila tidak diketahui. Dipakai sebagai lantai kualitas tanpa batas ukuran. */
         val bpsSumber: Double = 0.0,
         /** True bila penajam, detail, atau preset aktif: butuh bit lebih banyak agar detail tidak hancur. */
-        val efekAktif: Boolean = false
+        val efekAktif: Boolean = false,
+        /** Mode ringan (bawaan): bitrate dibatasi supaya Status cepat diunduh dan tidak patah-patah. */
+        val hemat: Boolean = false
     )
 
     class Rencana(
@@ -149,6 +159,24 @@ object Perencana {
         val resolusi get() = min(lebar, tinggi)
         val ringkas get() = "${resolusi}p  ${"%.0f".format(fps)} fps  ${"%.1f".format(bitrate / 1_000_000.0)} Mbps"
     }
+
+    /** Bitrate video mode ringan menurut sisi pendek dan frame rate. 720p60 = 4 Mbps. */
+    fun bitrateRingan(sisi: Int, fps: Float): Double {
+        val dasar = when {
+            sisi >= 2000 -> 20_000_000.0
+            sisi >= 1300 -> 12_000_000.0
+            sisi >= 1000 -> 8_000_000.0
+            sisi >= 700 -> 4_000_000.0
+            sisi >= 530 -> 2_600_000.0
+            sisi >= 470 -> 2_000_000.0
+            else -> 1_300_000.0
+        }
+        val faktor = when { fps <= 31f -> 0.75; fps <= 61f -> 1.0; fps <= 91f -> 1.25; else -> 1.5 }
+        return dasar * faktor
+    }
+
+    /** Sisi pendek tujuan mode ringan bila pengguna tidak memilih resolusi. */
+    const val SISI_RINGAN = 720
 
     private fun genap(v: Float) = max(2, v.toInt() / 2 * 2)
 
@@ -170,6 +198,15 @@ object Perencana {
             val total = m.batasMb * 1024.0 * 1024.0 * 8 * 0.90
             val video = total / max(m.durasiS, 1.0) - suara
             return (video * m.koreksi).coerceIn(BPS_MIN.toDouble(), BPS_MAKS.toDouble())
+        }
+        if (m.hemat) {
+            val batas = bitrateRingan(min(sisiTarget, max(2, min(m.lebar, m.tinggi)).let { if (m.modeRes == RES_OTOMATIS) it else sisiTarget }), fps) *
+                (if (m.efekAktif) 1.15 else 1.0) * m.koreksi
+            if (m.bpsSumber <= 0.0) return batas
+            val (rw, rh) = ukuran(m, sisiTarget, false)
+            val rasio = min(1.0, rw.toDouble() * rh / max(1.0, m.lebar.toDouble() * m.tinggi))
+            // Tidak membengkakkan sumber yang sudah kecil, tetapi juga tidak di bawah separuh batas.
+            return min(batas, max(m.bpsSumber * rasio * 1.3, batas * 0.5))
         }
         val dasar = when {
             sisiTarget >= 2000 -> 20_000_000.0
@@ -296,12 +333,17 @@ object Perencana {
             }
         }
 
+        // Mode ringan: maksimal 720p bila tidak dipilih manual, frame rate sumber dipertahankan.
+        if (m.hemat && m.modeRes == RES_OTOMATIS) {
+            sisi = min(pendek, SISI_RINGAN); turun = false
+            if (m.modeFps == FPS_OTOMATIS) fpsOtomatisTerpilih = min(fpsAsli, FPS_MAKS_OTOMATIS)
+        }
         val bolehNaik = m.modeRes != RES_OTOMATIS
         val (w, h) = ukuran(m, sisi, bolehNaik)
         val fps = fpsOtomatisTerpilih ?: fpsPilihan(m, { f -> anggaranBps(m, sisi, f) }, w, h)
         // Plafon 0,20 bpp, kecuali tanpa batas ukuran dan sumber sendiri sudah lebih tinggi:
         // lantai sumber menang (tetap dibatasi BPS_MAKS) supaya hasil tidak lebih rendah dari asli.
-        val lantaiSumber = if (m.batasMb <= 0 && m.bpsSumber > 0.0)
+        val lantaiSumber = if (!m.hemat && m.batasMb <= 0 && m.bpsSumber > 0.0)
             min(m.bpsSumber * (if (m.efekAktif) FAKTOR_EFEK else 1.0) * min(1.0, w.toDouble() * h / max(1.0, m.lebar.toDouble() * m.tinggi)), BPS_MAKS.toDouble()) else 0.0
         val plafon = max(w.toDouble() * h * fps * BPP_MAKS, lantaiSumber)
         val bps = min(anggaranBps(m, sisi, fps), plafon).coerceAtLeast(BPS_MIN.toDouble())

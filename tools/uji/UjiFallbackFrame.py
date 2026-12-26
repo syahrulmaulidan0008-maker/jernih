@@ -166,6 +166,6 @@ print("PASS: tangga resolusi otomatis dan uji encoder")
 diag = (root / "app/src/main/java/id/jernih/Diagnostik.kt").read_text(encoding="utf-8")
 assert "fun laporan(ctx: Context" in diag and "maxSupportedInstances" in diag and "--pid=" in diag
 assert "Diagnostik.bagikan(this, teks)" in main and "setNegativeButton(\"Bagikan laporan\")" in main
-assert "if (profil == null && !pratinjau && klipUtuhSumber(startUs, lenMs))" in main, "kirim video asli harus berlaku di semua mode"
+assert "if (profil == null && !pratinjau && klipUtuhSumber(startUs, lenMs) &&" in main and "ukuranSumberByte in 1L..BATAS_KIRIM_ASLI" in main, "video asli hanya dikirim bila tidak berat"
 assert 'name="laporan"' in (root / "app/src/main/res/xml/file_paths.xml").read_text(encoding="utf-8")
 print("PASS: laporan diagnostik dan jaring pengaman video asli")

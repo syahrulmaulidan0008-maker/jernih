@@ -249,4 +249,42 @@ class PerencanaTest {
             360, 640, 30f, 10.0, 0, Perencana.RES_1080, Perencana.FPS_ASLI, true, bpsSumber = 1_000_000.0))
         assertEquals(720, r.resolusi)
     }
+
+    private fun ringan(w: Int, h: Int, fps: Float, bps: Double) = Perencana.rencanakan(Perencana.Masukan(
+        w, h, fps, 23.0, 0, Perencana.RES_720, Perencana.FPS_OTOMATIS, true, 1.0, bps, false, true))
+
+    @Test
+    fun modeRinganMengecilkanSumberBerat() {
+        val r = ringan(2560, 1440, 60f, 29_000_000.0)
+        assertEquals(720, r.resolusi)
+        assertEquals(60f, r.fps, 0.01f)
+        assertTrue("bitrate ${r.bitrate}", r.bitrate in 3_500_000..4_100_000)
+        assertTrue("mb ${r.perkiraanMb}", r.perkiraanMb < 12.5)
+    }
+
+    @Test
+    fun modeRinganMempertahankanFpsTinggi() {
+        for (f in listOf(30f, 60f, 90f, 120f)) {
+            val a = Perencana.rencanakan(Perencana.Masukan(1920, 1080, f, 20.0, 0, Perencana.RES_OTOMATIS, Perencana.FPS_OTOMATIS, true, 1.0, 20_000_000.0, false, true))
+            assertEquals(f, a.fps, 0.01f)
+            assertEquals(720, a.resolusi)
+            assertTrue(a.bitrate <= 6_100_000)
+        }
+    }
+
+    @Test
+    fun modeRinganTidakMembengkakkanSumberKecil() {
+        val r = ringan(1280, 720, 30f, 1_200_000.0)
+        assertTrue("bitrate ${r.bitrate}", r.bitrate <= 1_600_000)
+    }
+
+    @Test
+    fun modeRinganHanyaMenyalinVideoYangSudahRingan() {
+        fun s(w: Int, h: Int, mb: Double, trek: Int = 1) = Perencana.Sumber("video/mp4", "video/avc", "audio/mp4a-latm", w, h, 60f, 23.0, (mb * 1048576).toLong(), trek)
+        fun boleh(x: Perencana.Sumber) = Perencana.bolehPertahankanAsli(x, 0, Perencana.RES_720, Perencana.FPS_OTOMATIS, true, true, true, true)
+        assertTrue(boleh(s(1280, 720, 10.4)))
+        assertFalse(boleh(s(2560, 1440, 80.8, 3)))
+        assertFalse(boleh(s(1280, 720, 30.0)))
+        assertFalse(boleh(s(1280, 720, 10.4, 3)))
+    }
 }
