@@ -24,7 +24,7 @@ import java.util.zip.ZipFile
  */
 object Pembaruan {
     /** Repositori sumber rilis. Harus publik agar aplikasi bisa membaca rilisnya tanpa token. */
-    const val REPO = "syahrulmaulidan1983-wq/jernih"
+    const val REPO = "syahrulmaulidan0008-maker/jernih"
 
     sealed class Hasil {
         object Terbaru : Hasil()
