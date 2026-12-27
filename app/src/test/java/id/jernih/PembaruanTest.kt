@@ -4,6 +4,7 @@ import android.content.pm.PackageInstaller
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class PembaruanTest {
@@ -24,6 +25,15 @@ class PembaruanTest {
     @Test
     fun perbandinganBersifatAngkaBukanTeks() {
         assertTrue(Pembaruan.bandingkan("3.10.0", "3.9.0") > 0)
+    }
+
+    @Test
+    fun urutanRilisMemakaiNomorBuild() {
+        assertEquals(55L, Pembaruan.nomorBuild("Pixora 1.00.1 (build 55) - APK rilis v91"))
+        assertNull(Pembaruan.nomorBuild("Pixora 3.23.0 - APK rilis v80"))
+        assertTrue(Pembaruan.adaYangBaru(56L, 55L))
+        assertFalse(Pembaruan.adaYangBaru(55L, 55L))
+        assertFalse(Pembaruan.adaYangBaru(null, 55L))
     }
 
     @Test

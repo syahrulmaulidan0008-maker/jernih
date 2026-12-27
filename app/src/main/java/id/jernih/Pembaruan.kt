@@ -48,6 +48,17 @@ object Pembaruan {
     }
 
     /** Nama berkas APK di rilis yang cocok dengan arsitektur HP. */
+    /** Membaca "build 55" dari judul rilis. Rilis lama tanpa nomor build dianggap lebih lama. */
+    fun nomorBuild(judul: String): Long? = Regex("""build (\d+)""").find(judul)?.groupValues?.get(1)?.toLongOrNull()
+
+    fun adaYangBaru(buildRilis: Long?, buildTerpasang: Long): Boolean = buildRilis != null && buildRilis > buildTerpasang
+
+    @Suppress("DEPRECATION")
+    private fun buildTerpasang(ctx: Context): Long = try {
+        val i = ctx.packageManager.getPackageInfo(ctx.packageName, 0)
+        if (Build.VERSION.SDK_INT >= 28) i.longVersionCode else i.versionCode.toLong()
+    } catch (e: Throwable) { 0L }
+
     fun namaApk(abi: String = Build.SUPPORTED_ABIS.firstOrNull().orEmpty()): String = when (abi) {
         "arm64-v8a" -> "Pixora-arm64.apk"
         "armeabi-v7a" -> "Pixora-arm32.apk"
@@ -68,7 +79,8 @@ object Pembaruan {
             val teks = json.optString("name") + " " + json.optString("tag_name")
             val versi = Regex("""\d+\.\d+\.\d+""").find(teks)?.value
                 ?: return Hasil.Gagal("Nomor versi rilis tidak terbaca.")
-            if (bandingkan(versi, versiTerpasang(ctx)) <= 0) return Hasil.Terbaru
+            // Urutan rilis ditentukan nomor build, bukan angka versi (angka versi pernah diturunkan).
+            if (!adaYangBaru(nomorBuild(teks), buildTerpasang(ctx))) return Hasil.Terbaru
             val aset = json.getJSONArray("assets")
             val nama = namaApk()
             var url = ""
