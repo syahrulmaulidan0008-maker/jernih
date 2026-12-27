@@ -2668,6 +2668,12 @@ class MainActivity : Activity(), wa.Events {
             StrategiEncoder.ModeBitrate.VBR -> MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR
             StrategiEncoder.ModeBitrate.CBR -> MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR
         }
+        // Decoder dan encoder dipilih terpisah: bila hanya decoder chip yang tidak sanggup, encoder chip tetap dipakai.
+        val dekoderBerat = DekoderSoftware.melampauiChip(mimeVideoSumber, vW, vH, fpsAsli)
+        val dekoderLunak = strategi.jalur == StrategiEncoder.Jalur.SOFTWARE_SAJA || dekoderBerat ||
+            riwayatEncoder.any { "type=VideoDecoder" in it }
+        if (dekoderLunak && strategi.jalur != StrategiEncoder.Jalur.SOFTWARE_SAJA)
+            note("Video ${min(vW, vH)}p di atas kemampuan decoder HP ini. Memakai decoder cadangan, prosesnya lebih lama.")
         val selector = selectorKompatibel(
             modeBitrate = modeBitrate,
             hanyaSoftware = strategi.jalur == StrategiEncoder.Jalur.SOFTWARE_SAJA,
@@ -2810,7 +2816,7 @@ class MainActivity : Activity(), wa.Events {
         val t = try {
             Transformer.Builder(this).setVideoMimeType(MimeTypes.VIDEO_H264).setAudioMimeType(MimeTypes.AUDIO_AAC)
             .setEncoderFactory(PembatasEncoder(enc, batasFps))
-            .apply { if (strategi.jalur == StrategiEncoder.Jalur.SOFTWARE_SAJA) setAssetLoaderFactory(DekoderSoftware.pabrik(this@MainActivity)) }
+            .apply { if (dekoderLunak) setAssetLoaderFactory(DekoderSoftware.pabrik(this@MainActivity)) }
             .addListener(object : Transformer.Listener {
                 override fun onCompleted(c: Composition, r: ExportResult) {
                     jalan = false; trafo = null
