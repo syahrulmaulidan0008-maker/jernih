@@ -514,7 +514,8 @@ class PenaikFps(private val ctx: Context) {
                     if (ta > batasUs) return
                     val n = ea.readSampleData(bufA, 0)
                     if (n < 0) { audioSelesai = true; return }
-                    infoA.set(0, n, ta, ea.sampleFlags)
+                    // bendera extractor dipetakan ke bendera buffer yang sesuai
+                    infoA.set(0, n, ta, if (ea.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC != 0) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0)
                     mux.writeSampleData(trackA, bufA, infoA)
                     ea.advance()
                 }
@@ -730,7 +731,7 @@ class PenaikFps(private val ctx: Context) {
                     "${(sumBergerak / pasangan * 100).toInt()}% area bergerak, " +
                     "${(sumKompensasi / pasangan * 100).toInt()}% di antaranya terkompensasi"
                 if (sumGerak / pasangan > 0.5f && sumKompensasi / pasangan < 0.5f) {
-                    peringatan.add("Gerakan terlalu cepat atau rumit untuk diperkirakan; sebagian frame baru berupa campuran biasa dan belum terasa halus.")
+                    peringatan.add("Sebagian gerakan terlalu cepat atau rumit untuk diperkirakan; di bagian itu dipakai frame asli terdekat, jadi tidak sehalus bagian lain (tanpa bayangan ganda).")
                 }
             }
             if (sampelVideo < jumlahKeluar * 0.98) {

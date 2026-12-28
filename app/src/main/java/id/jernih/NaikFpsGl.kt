@@ -83,9 +83,13 @@ void main() {
   vec3 cB = texture2D(uB, s + (1.0 - uFrac) * v).rgb;
   vec3 sA = texture2D(uA, s).rgb;
   vec3 sB = texture2D(uB, s).rgb;
-  vec3 mc = mix(cA, cB, uFrac);
-  vec3 st = mix(sA, sB, uFrac);
-  gl_FragColor = vec4(mix(st, mc, m.z), 1.0);
+  // Jangan mencampur dua gambar yang berbeda (muncul bayangan ganda). Bila gerak tidak bisa
+  // diperkirakan, atau kedua hasil geser tidak cocok, pakai frame asli yang terdekat.
+  float dekat = step(0.5, uFrac);
+  vec3 asli = mix(sA, sB, dekat);
+  float beda = dot(abs(cA - cB), vec3(0.3333));
+  vec3 mc = mix(mix(cA, cB, uFrac), mix(cA, cB, dekat), smoothstep(0.06, 0.18, beda));
+  gl_FragColor = vec4(mix(asli, mc, smoothstep(0.35, 0.65, m.z)), 1.0);
 }
 """
 
