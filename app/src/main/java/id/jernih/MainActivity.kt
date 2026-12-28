@@ -2041,7 +2041,7 @@ class MainActivity : Activity(), wa.Events {
             try { pA.release() } catch (_: Throwable) {}
             if (pemutarAsli === pA) pemutarAsli = null
             tvA.visibility = View.INVISIBLE
-            posisiBanding = 0f; ov.p = 0f; klip.bagianKiri = 0f; ov.invalidate()
+            ov.p = 0f; klip.bagianKiri = 0f; ov.invalidate()
         }
         var cobaLagi = true
         pA.addListener(object : Player.Listener {
@@ -2063,7 +2063,7 @@ class MainActivity : Activity(), wa.Events {
             else if (pB.playWhenReady) { pB.pause(); pA.pause() }
             else { pB.play(); if (!asliGagal) pA.play() }
         }
-        ov.onGeser = { x -> posisiBanding = x; klip.bagianKiri = x * klip.width }
+        ov.onGeser = { x -> if (asliGagal) { ov.p = 0f; ov.invalidate() } else { posisiBanding = x; klip.bagianKiri = x * klip.width } }
         ov.onCari = { fr, _ -> val dur = pB.duration; if (dur > 0) { val t = (dur * fr).toLong(); pB.seekTo(t); if (!asliGagal) pA.seekTo(t) } }
         val tik = object : Runnable {
             override fun run() {
