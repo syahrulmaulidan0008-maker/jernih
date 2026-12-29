@@ -615,7 +615,10 @@ class MainActivity : Activity(), wa.Events {
         root.addView(View(this), lp(1, 0, 1f))
         val ket = text("Baru diunggah saat kamu menekan Kirim.", 12f, redup)
         ket.setPadding(0, d(8), 0, 0)
-        masuk(listOf(atas, judul, sub, b1, b2, fitur, ket))
+        val panduan = text("Bingung? Lihat panduan \u203A", 13f, Tema.aksen)
+        panduan.typeface = Rupa.tebal; panduan.setPadding(0, d(10), 0, d(10))
+        panduan.setOnClickListener { bukaWebsite("#cara") }
+        masuk(listOf(atas, judul, sub, b1, b2, fitur, ket, panduan))
     }
 
     /** Item bilah bawah: 0 Beranda, 1 Galeri, 2 Status, 3 Tentang. */
@@ -1159,6 +1162,7 @@ class MainActivity : Activity(), wa.Events {
         tombolUpdate.setOnClickListener { cekPembaruan(statusUpdate, tombolUpdate) }
 
         root.addView(Rupa.barisPilih(this, R.drawable.fit_shield, "Periksa dan pasang APK", "Pilih berkas APK") { pick("*/*", 9) }, lp(-1, -2).apply { topMargin = d(10) })
+        root.addView(Rupa.barisPilih(this, R.drawable.fit_link, "Panduan di website", "studiopixo.my.id") { bukaWebsite("#cara") }, lp(-1, -2).apply { topMargin = d(10) })
         root.addView(Rupa.barisPilih(this, R.drawable.nav_tentang, "Bagikan laporan diagnostik", "Bila ekspor atau kirim gagal") { bagikanLaporanDiagnostik(detailEksporTerakhir) }, lp(-1, -2).apply { topMargin = d(10) })
 
         val j = text("Ada kendala? Hubungi admin", 15f)
@@ -1276,6 +1280,15 @@ class MainActivity : Activity(), wa.Events {
                     tombol.setOnClickListener { unduhDanPasang(h, status, tombol) }
                 }
             }
+        }
+    }
+
+    /** Membuka website Pixora di browser. */
+    private fun bukaWebsite(bagian: String) {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://studiopixo.my.id/$bagian")))
+        } catch (e: Throwable) {
+            Toast.makeText(this, "Tidak ada browser. Buka studiopixo.my.id di perangkat lain.", Toast.LENGTH_LONG).show()
         }
     }
 
