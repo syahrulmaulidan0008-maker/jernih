@@ -38,6 +38,8 @@ class SkalaEffect(private val sisiPendek: Int, private val bolehNaik: Boolean = 
     override fun toGlShaderProgram(context: Context, useHdr: Boolean): GlShaderProgram = SkalaProgram(sisiPendek, bolehNaik, useHdr)
     override fun isNoOp(inputWidth: Int, inputHeight: Int): Boolean {
         val sisi = minOf(inputWidth, inputHeight)
+        // Ukuran yang bukan kelipatan 8 (mis. 1082) tetap dirapikan.
+        if (inputWidth % 8 != 0 || inputHeight % 8 != 0) return false
         return sisi == sisiPendek || (!bolehNaik && sisi < sisiPendek)
     }
 }
@@ -410,6 +412,7 @@ private class SkalaProgram(private val sisiPendek: Int, private val bolehNaik: B
         val skala = if (bolehNaik) minOf(2f, dasar) else minOf(1f, dasar)
         ow = maxOf(2, (iw * skala).toInt() / 2 * 2)
         oh = maxOf(2, (ih * skala).toInt() / 2 * 2)
+        ow = maxOf(8, (ow + 4) / 8 * 8); oh = maxOf(8, (oh + 4) / 8 * 8) // kelipatan 8 agar diterima encoder chip
         return Size(ow, oh)
     }
 

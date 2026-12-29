@@ -2644,8 +2644,8 @@ class MainActivity : Activity(), wa.Events {
             }
             if (vW > 0 && vH > 0 && min(vW, vH) > rc.resolusi) {
                 val skalaAman = rc.resolusi.toFloat() / min(vW, vH).toFloat()
-                val lebarAman = max(2, (vW * skalaAman).roundToInt() / 2 * 2)
-                val tinggiAman = max(2, (vH * skalaAman).roundToInt() / 2 * 2)
+                val lebarAman = max(8, (vW * skalaAman).roundToInt() / 8 * 8)
+                val tinggiAman = max(8, (vH * skalaAman).roundToInt() / 8 * 8)
                 fx.add(Presentation.createForWidthAndHeight(
                     lebarAman, tinggiAman, Presentation.LAYOUT_STRETCH_TO_FIT
                 ))
@@ -2699,6 +2699,15 @@ class MainActivity : Activity(), wa.Events {
             if (layar == 4) { if (out == null) siapkanPemutar(pasang = false); pilihPreview(true); tampilTab(); if (!terlihat) player?.pause() }
         }
         fun cobaProfilBerikutnya(detail: String) {
+            if (tahapCadangan == 0 && "type=VideoEncoder" in detail && riwayatEncoder.none { "[ulang-chip]" in it }) {
+                note("Encoder chip belum siap. Mencoba sekali lagi...")
+                val urutan = urutanEkspor
+                pewaktu.postDelayed({
+                    if (urutan == urutanEkspor) exportVideo(startUs, lenMs, pratinjau, ulang, 0, paksaEncode = paksaEncode,
+                        riwayatEncoder = riwayatEncoder + "[ulang-chip] Tahap 0 gagal: ${detail.take(1400)}", salinDarurat = salinDarurat)
+                }, 1500)
+                return
+            }
             val tahapBerikut = tahapCadangan + 1
             // Simpan ringkasan tahap sebelumnya agar dialog akhir menjelaskan seluruh percobaan,
             // bukan hanya kegagalan encoder yang terakhir.
