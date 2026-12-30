@@ -10,17 +10,108 @@ data class Atur(val tajam: Int, val detail: Int, val noise: Int, val kontras: In
 
 object Enhancer {
     fun skala(src: Bitmap, w: Int, h: Int): Bitmap {
+        val tw = max(1, w)
+        val th = max(1, h)
+        if (src.width == tw && src.height == th) {
+            return if (src.config == Bitmap.Config.ARGB_8888) src else src.copy(Bitmap.Config.ARGB_8888, false)
+        }
+        // Saat memperbesar (2x/4x), gunakan bikubik Catmull-Rom agar halus dan bebas kotak piksel.
+        if (tw > src.width || th > src.height) {
+            return skalaBikubik(src, tw, th)
+        }
         var cur = src
-        while (cur.width >= w * 2 && cur.height >= h * 2) cur = ganti(cur, src, cur.width / 2, cur.height / 2)
-        while (cur.width * 2 <= w && cur.height * 2 <= h) cur = ganti(cur, src, cur.width * 2, cur.height * 2)
-        if (cur.width != w || cur.height != h) cur = ganti(cur, src, w, h)
-        return cur
+        while (cur.width >= tw * 2 && cur.height >= th * 2) cur = ganti(cur, src, cur.width / 2, cur.height / 2)
+        if (cur.width != tw || cur.height != th) cur = ganti(cur, src, tw, th)
+        return if (cur.config == Bitmap.Config.ARGB_8888) cur else {
+            val c = cur.copy(Bitmap.Config.ARGB_8888, false)
+            if (cur !== src) cur.recycle()
+            c
+        }
     }
 
     private fun ganti(cur: Bitmap, asal: Bitmap, w: Int, h: Int): Bitmap {
         val n = Bitmap.createScaledBitmap(cur, max(1, w), max(1, h), true)
         if (cur !== asal && cur !== n) cur.recycle()
         return n
+    }
+
+    /**
+     * Pembesaran Catmull-Rom (bikubik tajam) dengan pembatasan min/maks 2x2 tetangga terdekat
+     * supaya tepi tetap tegas, gradasi halus, dan tidak muncul halo/piksel kotak.
+     */
+    private fun skalaBikubik(src: Bitmap, tw: Int, th: Int): Bitmap {
+        val sw = src.width
+        val sh = src.height
+        val s8 = if (src.config == Bitmap.Config.ARGB_8888) src else src.copy(Bitmap.Config.ARGB_8888, false)
+        val sp = IntArray(sw * sh)
+        s8.getPixels(sp, 0, sw, 0, 0, sw, sh)
+        if (s8 !== src) s8.recycle()
+        val dst = IntArray(tw * th)
+        val sx = sw.toFloat() / tw
+        val sy = sh.toFloat() / th
+
+        fun catmull(f: Float, wOut: FloatArray) {
+            val f2 = f * f
+            val f3 = f2 * f
+            wOut[0] = -0.5f * f3 + f2 - 0.5f * f
+            wOut[1] = 1.5f * f3 - 2.5f * f2 + 1.0f
+            wOut[2] = -1.5f * f3 + 2.0f * f2 + 0.5f * f
+            wOut[3] = 0.5f * f3 - 0.5f * f2
+        }
+
+        val wxTable = Array(tw) { FloatArray(4) }
+        val ixTable = IntArray(tw)
+        for (x in 0 until tw) {
+            val fx = (x + 0.5f) * sx - 0.5f
+            val ix = kotlin.math.floor(fx.toDouble()).toInt()
+            ixTable[x] = ix
+            catmull(fx - ix, wxTable[x])
+        }
+        val wy = FloatArray(4)
+        for (y in 0 until th) {
+            val fy = (y + 0.5f) * sy - 0.5f
+            val iy = kotlin.math.floor(fy.toDouble()).toInt()
+            catmull(fy - iy, wy)
+            val y0 = (iy - 1).coerceIn(0, sh - 1)
+            val y1 = iy.coerceIn(0, sh - 1)
+            val y2 = (iy + 1).coerceIn(0, sh - 1)
+            val y3 = (iy + 2).coerceIn(0, sh - 1)
+            val rowOff = y * tw
+            for (x in 0 until tw) {
+                val ix = ixTable[x]
+                val wx = wxTable[x]
+                val x0 = (ix - 1).coerceIn(0, sw - 1)
+                val x1 = ix.coerceIn(0, sw - 1)
+                val x2 = (ix + 1).coerceIn(0, sw - 1)
+                val x3 = (ix + 2).coerceIn(0, sw - 1)
+
+                var r = 0f; var g = 0f; var b = 0f
+                val ys = intArrayOf(y0, y1, y2, y3)
+                for (j in 0..3) {
+                    val ro = ys[j] * sw
+                    val p0 = sp[ro + x0]; val p1 = sp[ro + x1]; val p2 = sp[ro + x2]; val p3 = sp[ro + x3]
+                    val wj = wy[j]
+                    val rr = ((p0 shr 16) and 255) * wx[0] + ((p1 shr 16) and 255) * wx[1] + ((p2 shr 16) and 255) * wx[2] + ((p3 shr 16) and 255) * wx[3]
+                    val gg = ((p0 shr 8) and 255) * wx[0] + ((p1 shr 8) and 255) * wx[1] + ((p2 shr 8) and 255) * wx[2] + ((p3 shr 8) and 255) * wx[3]
+                    val bb = (p0 and 255) * wx[0] + (p1 and 255) * wx[1] + (p2 and 255) * wx[2] + (p3 and 255) * wx[3]
+                    r += rr * wj; g += gg * wj; b += bb * wj
+                }
+                // Batasi ke min/maks 2x2 tetangga terdekat agar tidak ada ringing/halo.
+                val c00 = sp[y1 * sw + x1]; val c10 = sp[y1 * sw + x2]
+                val c01 = sp[y2 * sw + x1]; val c11 = sp[y2 * sw + x2]
+                val rMin = min(min((c00 shr 16) and 255, (c10 shr 16) and 255), min((c01 shr 16) and 255, (c11 shr 16) and 255)).toFloat()
+                val rMax = max(max((c00 shr 16) and 255, (c10 shr 16) and 255), max((c01 shr 16) and 255, (c11 shr 16) and 255)).toFloat()
+                val gMin = min(min((c00 shr 8) and 255, (c10 shr 8) and 255), min((c01 shr 8) and 255, (c11 shr 8) and 255)).toFloat()
+                val gMax = max(max((c00 shr 8) and 255, (c10 shr 8) and 255), max((c01 shr 8) and 255, (c11 shr 8) and 255)).toFloat()
+                val bMin = min(min(c00 and 255, c10 and 255), min(c01 and 255, c11 and 255)).toFloat()
+                val bMax = max(max(c00 and 255, c10 and 255), max(c01 and 255, c11 and 255)).toFloat()
+                dst[rowOff + x] = -0x1000000 or
+                    (r.coerceIn(rMin, rMax).roundToInt() shl 16) or
+                    (g.coerceIn(gMin, gMax).roundToInt() shl 8) or
+                    b.coerceIn(bMin, bMax).roundToInt()
+            }
+        }
+        return Bitmap.createBitmap(dst, tw, th, Bitmap.Config.ARGB_8888)
     }
 
     fun jernihkan(src: Bitmap, p: Atur, w: Int, h: Int): Bitmap {
@@ -31,57 +122,79 @@ object Enhancer {
         base.getPixels(a, 0, bw, 0, 0, bw, bh)
         if (base !== src) base.recycle()
         val rad = max(1, max(bw, bh) / 1400)
-        saring(a, bw, bh, p.noise, rad)
+        saring(a, bw, bh, p.noise)
         val y = ByteArray(bw * bh)
         for (i in a.indices) {
             val c = a[i]
             y[i] = ((((c shr 16) and 255) * 77 + ((c shr 8) and 255) * 150 + (c and 255) * 29) shr 8).toByte()
         }
-        val b1 = kabur(y, bw, bh, rad)
-        val b2 = if (p.detail > 0) kabur(y, bw, bh, rad * 6) else b1
-        val sh = p.tajam / 100f * 2.0f
-        val dt = p.detail / 100f * 1.3f
-        val ct = 1f + p.kontras / 100f * 0.4f
-        val sa = 1f + p.warna / 100f * 0.6f
-        val core = 1.5f + 2f * p.noise / 100f
-        for (i in a.indices) {
-            val c = a[i]
-            val yy = (y[i].toInt() and 255).toFloat()
-            var d1 = yy - (b1[i].toInt() and 255)
-            d1 = if (d1 > core) d1 - core else if (d1 < -core) d1 + core else 0f
-            d1 = d1.coerceIn(-48f, 48f)
-            val d2 = (yy - (b2[i].toInt() and 255)).coerceIn(-60f, 60f)
-            val dl = sh * d1 + dt * d2
-            var r = ((c shr 16) and 255) + dl
-            var g = ((c shr 8) and 255) + dl
-            var b = (c and 255) + dl
-            r = (r - 128f) * ct + 128f
-            g = (g - 128f) * ct + 128f
-            b = (b - 128f) * ct + 128f
-            val l = 0.299f * r + 0.587f * g + 0.114f * b
-            r = l + (r - l) * sa
-            g = l + (g - l) * sa
-            b = l + (b - l) * sa
-            a[i] = -0x1000000 or
-                (r.roundToInt().coerceIn(0, 255) shl 16) or
-                (g.roundToInt().coerceIn(0, 255) shl 8) or
-                b.roundToInt().coerceIn(0, 255)
+        val b2 = if (p.detail > 0) kabur(y, bw, bh, rad * 5) else y
+        // Penajam adaptif kontras (gaya CAS 5 titik) + detail halus + kontras + saturasi.
+        val shCas = (p.tajam / 100f).coerceIn(0f, 1.25f)
+        val puncakCas = -1f / (8f - 3f * min(1f, shCas * 0.85f))
+        val dt = p.detail / 100f * 0.95f
+        val ct = 1f + p.kontras / 100f * 0.35f
+        val sa = 1f + p.warna / 100f * 0.55f
+        for (py in 0 until bh) {
+            val ym = max(0, py - 1) * bw
+            val y0 = py * bw
+            val yp = min(bh - 1, py + 1) * bw
+            for (px in 0 until bw) {
+                val i = y0 + px
+                val xm = max(0, px - 1)
+                val xp = min(bw - 1, px + 1)
+                val ye = (y[i].toInt() and 255) / 255f
+                val yb = (y[ym + px].toInt() and 255) / 255f
+                val yh = (y[y0 + xp].toInt() and 255) / 255f
+                val yd = (y[y0 + xm].toInt() and 255) / 255f
+                val yf = (y[yp + px].toInt() and 255) / 255f
+                val mn = min(min(min(yd, ye), min(yf, yb)), yh)
+                val mx = max(max(max(yd, ye), max(yf, yb)), yh)
+                val amp = kotlin.math.sqrt((min(mn, 1f - mx) / max(mx, 0.0001f)).coerceIn(0f, 1f))
+                val wt = amp * puncakCas * shCas
+                val casY = ((yb + yh + yd + yf) * wt + ye) / (1f + 4f * wt)
+                val dCas = (casY - ye) * 255f
+                val d2 = if (p.detail > 0) ((y[i].toInt() and 255) - (b2[i].toInt() and 255)).toFloat().coerceIn(-45f, 45f) else 0f
+                val dl = dCas + dt * d2
+                val c = a[i]
+                var r = ((c shr 16) and 255) + dl
+                var g = ((c shr 8) and 255) + dl
+                var b = (c and 255) + dl
+                r = (r - 128f) * ct + 128f
+                g = (g - 128f) * ct + 128f
+                b = (b - 128f) * ct + 128f
+                val l = 0.299f * r + 0.587f * g + 0.114f * b
+                r = l + (r - l) * sa
+                g = l + (g - l) * sa
+                b = l + (b - l) * sa
+                a[i] = -0x1000000 or
+                    (r.roundToInt().coerceIn(0, 255) shl 16) or
+                    (g.roundToInt().coerceIn(0, 255) shl 8) or
+                    b.roundToInt().coerceIn(0, 255)
+            }
         }
         return Bitmap.createBitmap(a, bw, bh, Bitmap.Config.ARGB_8888)
     }
 
-    // Peredam noise yang menjaga tepi: tetangga yang warnanya jauh diberi bobot kecil.
-    private fun saring(a: IntArray, w: Int, h: Int, amount: Int, r: Int) {
-        if (amount <= 0 || w < 2 * r + 2 || h < 2 * r + 2) return
-        val k = amount / 100f
-        val tau = 6f + 26f * k
+    // Filter bilateral penuh 5x5 yang menjaga tepi: menghaluskan noise, bintik, dan blok JPEG
+    // pada kulit/langit/latar tanpa mengaburkan batas objek.
+    private fun saring(a: IntArray, w: Int, h: Int, amount: Int) {
+        if (amount <= 0 || w < 6 || h < 6) return
+        val k = (amount / 100f).coerceIn(0f, 1f)
+        val tau = 8f + 28f * k
         val inv = 1f / (tau * tau)
-        val campur = 0.4f + 0.6f * k
+        val campur = 0.45f + 0.55f * k
         val s = a.copyOf()
-        val ox = intArrayOf(-r, 0, r, -r, r, -r, 0, r)
-        val oy = intArrayOf(-r, -r, -r, 0, 0, r, r, r)
-        for (y in r until h - r) {
-            for (x in r until w - r) {
+        // Bobot spasial Gaussian 5x5 (sigma ~ 1.4)
+        val sw5 = floatArrayOf(
+            0.37f, 0.61f, 0.72f, 0.61f, 0.37f,
+            0.61f, 0.88f, 1.00f, 0.88f, 0.61f,
+            0.72f, 1.00f, 1.00f, 1.00f, 0.72f,
+            0.61f, 0.88f, 1.00f, 0.88f, 0.61f,
+            0.37f, 0.61f, 0.72f, 0.61f, 0.37f
+        )
+        for (y in 2 until h - 2) {
+            for (x in 2 until w - 2) {
                 val i = y * w + x
                 val c = s[i]
                 val cr = (c shr 16) and 255
@@ -91,17 +204,23 @@ object Enhancer {
                 var sg = cg.toFloat()
                 var sb = cb.toFloat()
                 var sw = 1f
-                for (n in 0 until 8) {
-                    val q = s[i + oy[n] * w + ox[n]]
-                    val qr = (q shr 16) and 255
-                    val qg = (q shr 8) and 255
-                    val qb = q and 255
-                    val d = (abs(qr - cr) + abs(qg - cg) + abs(qb - cb)) / 3f
-                    val wt = 1f / (1f + d * d * inv)
-                    sr += qr * wt
-                    sg += qg * wt
-                    sb += qb * wt
-                    sw += wt
+                var idx = 0
+                for (dy in -2..2) {
+                    val row = (y + dy) * w + x
+                    for (dx in -2..2) {
+                        val spW = sw5[idx++]
+                        if (dx == 0 && dy == 0) continue
+                        val q = s[row + dx]
+                        val qr = (q shr 16) and 255
+                        val qg = (q shr 8) and 255
+                        val qb = q and 255
+                        val d = (abs(qr - cr) + abs(qg - cg) + abs(qb - cb)) / 3f
+                        val wt = spW / (1f + d * d * inv)
+                        sr += qr * wt
+                        sg += qg * wt
+                        sb += qb * wt
+                        sw += wt
+                    }
                 }
                 val nr = cr + (sr / sw - cr) * campur
                 val ng = cg + (sg / sw - cg) * campur

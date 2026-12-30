@@ -18,14 +18,17 @@ import kotlin.math.roundToInt
  * tumpang tindih supaya tidak ada garis sambungan dan memori tetap kecil.
  */
 object PenjernihAi {
-    /** Batas piksel foto sumber. Di atas ini waktu proses terlalu lama, dipakai mode klasik. */
-    const val MAKS_PIKSEL = 1_000_000L
+    /** Batas piksel masukan per lintasan AI agar waktu proses dan RAM tetap aman. */
+    const val MAKS_PIKSEL = 1_200_000L
+    /** Batas piksel foto untuk mode Otomatis memakai AI secara langsung. */
+    const val MAKS_OTOMATIS = 4_000_000L
     private const val TILE = 160
     private const val TEPI = 24
     private const val SKALA = 4
     private var sesi: OrtSession? = null
 
     fun cukupKecil(b: Bitmap) = b.width.toLong() * b.height <= MAKS_PIKSEL
+    fun cocokOtomatis(b: Bitmap) = b.width.toLong() * b.height <= MAKS_OTOMATIS
 
     @Synchronized
     private fun siapkan(ctx: Context): OrtSession {
@@ -56,12 +59,25 @@ object PenjernihAi {
 
     /** Memperbesar [src] dengan AI (4x) lalu menyesuaikannya ke [outW] x [outH]. */
     fun jernihkan(ctx: Context, src: Bitmap, outW: Int, outH: Int, kemajuan: (Int) -> Unit): Bitmap {
-        val w = src.width
-        val h = src.height
-        val s = siapkan(ctx)
-        val env = OrtEnvironment.getEnvironment()
-        val pix = IntArray(w * h)
-        src.getPixels(pix, 0, w, 0, 0, w, h)
+        // Jika sumber lebih besar dari batas masukan AI, kecilkan dulu secara proporsional
+        // lalu AI melakukan rekonstruksi 4x sebelum disesuaikan ke ukuran target.
+        val totalPx = src.width.toLong() * src.height
+        val masukanSementara: Bitmap? = if (totalPx > MAKS_PIKSEL) {
+            val k = kotlin.math.sqrt(MAKS_PIKSEL.toDouble() / totalPx.toDouble())
+            val nw = max(16, (src.width * k).roundToInt())
+            val nh = max(16, (src.height * k).roundToInt())
+            Enhancer.skala(src, nw, nh)
+        } else if (src.config != Bitmap.Config.ARGB_8888) {
+            src.copy(Bitmap.Config.ARGB_8888, false)
+        } else null
+        val kerja = masukanSementara ?: src
+        try {
+            val w = kerja.width
+            val h = kerja.height
+            val s = siapkan(ctx)
+            val env = OrtEnvironment.getEnvironment()
+            val pix = IntArray(w * h)
+            kerja.getPixels(pix, 0, w, 0, 0, w, h)
         val pw = w + 2 * TEPI
         val ph = h + 2 * TEPI
         val bid = pw * ph
@@ -134,5 +150,10 @@ object PenjernihAi {
             kemajuan(selesai * 100 / (kolom * baris))
         }
         return hasil
+        } finally {
+            if (masukanSementara != null && masukanSementara !== src && !masukanSementara.isRecycled) {
+                masukanSementara.recycle()
+            }
+        }
     }
 }

@@ -2234,9 +2234,9 @@ class MainActivity : Activity(), wa.Events {
             tipAi.gravity = Gravity.START
             fun tipA() {
                 tipAi.text = when (aiIdx) {
-                    1 -> "Klasik: cepat, menajamkan dan meredam noise."
-                    2 -> "AI: menambah detail pada foto sampai sekitar 1 MP. Butuh beberapa puluh detik."
-                    else -> "Otomatis: AI untuk foto sampai sekitar 1 MP, klasik untuk foto yang lebih besar."
+                    1 -> "Klasik: cepat, menajamkan CAS dan menghaluskan noise."
+                    2 -> "AI: rekonstruksi detail untuk semua ukuran foto. Butuh beberapa detik."
+                    else -> "Otomatis: AI untuk foto sampai 4 MP, klasik untuk foto resolusi sangat tinggi."
                 }
             }
             tipA()
@@ -2418,8 +2418,8 @@ class MainActivity : Activity(), wa.Events {
         val urutan = urutanEkspor
         val a = atur
         val (w, h) = targetFoto()
-        val kecil = PenjernihAi.cukupKecil(o)
-        val coba = aiIdx != 1 && kecil
+        val cocokOtomatis = PenjernihAi.cocokOtomatis(o)
+        val coba = aiIdx == 2 || (aiIdx == 0 && cocokOtomatis)
         var dipakai = false
         note(if (coba) "Menjernihkan dengan AI, tunggu sebentar..." else "Memproses foto $w x $h, tunggu sebentar...")
         thread {
@@ -2428,12 +2428,23 @@ class MainActivity : Activity(), wa.Events {
                     try {
                         val ai = PenjernihAi.jernihkan(this, o, w, h) { p -> runOnUiThread { note("Menjernihkan dengan AI $p%...") } }
                         dipakai = true
-                        Enhancer.jernihkan(ai, Atur(25, 15, 0, a.kontras, a.warna), ai.width, ai.height)
+                        try {
+                            // Terapkan sentuhan akhir sesuai pengaturan pengguna (halus, tajam CAS, kontras, warna).
+                            val pAkhir = Atur(
+                                tajam = (a.tajam * 0.55f).roundToInt(),
+                                detail = (a.detail * 0.45f).roundToInt(),
+                                noise = (a.noise * 0.40f).roundToInt(),
+                                kontras = a.kontras,
+                                warna = a.warna
+                            )
+                            Enhancer.jernihkan(ai, pAkhir, ai.width, ai.height)
+                        } finally {
+                            if (!ai.isRecycled) ai.recycle()
+                        }
                     } catch (e: Throwable) { Enhancer.jernihkan(o, a, w, h) }
                 } else Enhancer.jernihkan(o, a, w, h)
                 val ket = when {
                     dipakai -> " Dijernihkan dengan AI."
-                    aiIdx == 2 && !kecil -> " Foto terlalu besar untuk AI, memakai mode klasik."
                     coba -> " AI tidak bisa dijalankan di HP ini, memakai mode klasik."
                     else -> ""
                 }
@@ -3122,31 +3133,69 @@ class MainActivity : Activity(), wa.Events {
     }
 
     private fun muatFoto(u: Uri): Bitmap {
+        if (Build.VERSION.SDK_INT >= 28) {
+            try {
+                val src = android.graphics.ImageDecoder.createSource(contentResolver, u)
+                return android.graphics.ImageDecoder.decodeBitmap(src) { dec, info, _ ->
+                    dec.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+                    val w = info.size.width
+                    val h = info.size.height
+                    val maks = max(w, h)
+                    if (maks > 4096) {
+                        val k = 4096f / maks
+                        dec.setTargetSize(max(2, (w * k).roundToInt()), max(2, (h * k).roundToInt()))
+                    }
+                }
+            } catch (_: Throwable) {
+                // Lanjut ke BitmapFactory untuk berkas/provider yang tidak didukung ImageDecoder.
+            }
+        }
         val batas = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        contentResolver.openInputStream(u)!!.use { BitmapFactory.decodeStream(it, null, batas) }
+        contentResolver.openInputStream(u)?.use { BitmapFactory.decodeStream(it, null, batas) }
+            ?: throw java.io.IOException("Tidak bisa membuka berkas foto")
         val sisi = max(batas.outWidth, batas.outHeight)
         var skala = 1
-        while (sisi / (skala * 2) >= 4096) skala *= 2
-        val opsi = BitmapFactory.Options().apply { inSampleSize = skala }
-        var b = contentResolver.openInputStream(u)!!.use { BitmapFactory.decodeStream(it, null, opsi) }!!
-        val putar = try {
-            contentResolver.openInputStream(u)!!.use {
-                when (android.media.ExifInterface(it).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1)) {
-                    6 -> 90f
-                    3 -> 180f
-                    8 -> 270f
-                    else -> 0f
-                }
-            }
-        } catch (e: Exception) { 0f }
-        if (putar != 0f) {
-            val m = Matrix().apply { postRotate(putar) }
-            b = Bitmap.createBitmap(b, 0, 0, b.width, b.height, m, true)
+        while (sisi > 0 && sisi / (skala * 2) >= 4096) skala *= 2
+        val opsi = BitmapFactory.Options().apply {
+            inSampleSize = skala
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        var b = contentResolver.openInputStream(u)?.use { BitmapFactory.decodeStream(it, null, opsi) }
+            ?: throw java.io.IOException("Format foto tidak bisa dibaca")
+        val orientasi = try {
+            contentResolver.openInputStream(u)?.use {
+                android.media.ExifInterface(it).getAttributeInt(
+                    android.media.ExifInterface.TAG_ORIENTATION,
+                    android.media.ExifInterface.ORIENTATION_NORMAL
+                )
+            } ?: android.media.ExifInterface.ORIENTATION_NORMAL
+        } catch (_: Exception) { android.media.ExifInterface.ORIENTATION_NORMAL }
+        val m = Matrix()
+        when (orientasi) {
+            android.media.ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> m.setScale(-1f, 1f)
+            android.media.ExifInterface.ORIENTATION_ROTATE_180 -> m.setRotate(180f)
+            android.media.ExifInterface.ORIENTATION_FLIP_VERTICAL -> m.setScale(1f, -1f)
+            android.media.ExifInterface.ORIENTATION_TRANSPOSE -> { m.setRotate(90f); m.postScale(-1f, 1f) }
+            android.media.ExifInterface.ORIENTATION_ROTATE_90 -> m.setRotate(90f)
+            android.media.ExifInterface.ORIENTATION_TRANSVERSE -> { m.setRotate(-90f); m.postScale(-1f, 1f) }
+            android.media.ExifInterface.ORIENTATION_ROTATE_270 -> m.setRotate(270f)
+        }
+        if (!m.isIdentity) {
+            val rot = Bitmap.createBitmap(b, 0, 0, b.width, b.height, m, true)
+            if (rot !== b) b.recycle()
+            b = rot
         }
         val s = max(b.width, b.height)
         if (s > 4096) {
             val k = 4096f / s
-            b = Bitmap.createScaledBitmap(b, (b.width * k).toInt(), (b.height * k).toInt(), true)
+            val kecil = Bitmap.createScaledBitmap(b, max(2, (b.width * k).roundToInt()), max(2, (b.height * k).roundToInt()), true)
+            if (kecil !== b) b.recycle()
+            b = kecil
+        }
+        if (b.config != Bitmap.Config.ARGB_8888) {
+            val c8 = b.copy(Bitmap.Config.ARGB_8888, false)
+            b.recycle()
+            b = c8
         }
         return b
     }
