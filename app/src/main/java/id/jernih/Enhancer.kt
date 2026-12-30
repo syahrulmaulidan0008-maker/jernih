@@ -115,14 +115,36 @@ object Enhancer {
     }
 
     fun jernihkan(src: Bitmap, p: Atur, w: Int, h: Int): Bitmap {
-        val base = skala(src, w, h)
+        // 1. Bersihkan noise/blok JPEG pada resolusi SUMBER sebelum diperbesar agar blok tidak ikut membesar.
+        val bersih: Bitmap
+        if (p.noise > 0 && src.width >= 6 && src.height >= 6) {
+            val s8 = if (src.config == Bitmap.Config.ARGB_8888) src else src.copy(Bitmap.Config.ARGB_8888, false)
+            val sa = IntArray(s8.width * s8.height)
+            s8.getPixels(sa, 0, s8.width, 0, 0, s8.width, s8.height)
+            val sw = s8.width
+            val sh = s8.height
+            if (s8 !== src) s8.recycle()
+            saring(sa, sw, sh, p.noise)
+            bersih = Bitmap.createBitmap(sa, sw, sh, Bitmap.Config.ARGB_8888)
+        } else {
+            bersih = src
+        }
+
+        val base = skala(bersih, w, h)
+        if (bersih !== src && bersih !== base) bersih.recycle()
         val bw = base.width
         val bh = base.height
         val a = IntArray(bw * bh)
         base.getPixels(a, 0, bw, 0, 0, bw, bh)
         if (base !== src) base.recycle()
+
+        // Jika diperbesar dan peredam noise aktif, lakukan penghalusan ringan tambahan di resolusi target
+        // agar gradasi benar-benar mulus tanpa sisa kotak piksel.
+        if ((bw > src.width || bh > src.height) && p.noise > 15) {
+            saring(a, bw, bh, (p.noise * 0.4f).roundToInt())
+        }
+
         val rad = max(1, max(bw, bh) / 1400)
-        saring(a, bw, bh, p.noise)
         val y = ByteArray(bw * bh)
         for (i in a.indices) {
             val c = a[i]
@@ -130,10 +152,10 @@ object Enhancer {
         }
         val b2 = if (p.detail > 0) kabur(y, bw, bh, rad * 5) else y
         // Penajam adaptif kontras (gaya CAS 5 titik) + detail halus + kontras + saturasi.
-        val shCas = (p.tajam / 100f).coerceIn(0f, 1.25f)
+        val shCas = (p.tajam / 100f * 1.25f).coerceIn(0f, 1.35f)
         val puncakCas = -1f / (8f - 3f * min(1f, shCas * 0.85f))
-        val dt = p.detail / 100f * 0.95f
-        val ct = 1f + p.kontras / 100f * 0.35f
+        val dt = p.detail / 100f * 1.05f
+        val ct = 1f + p.kontras / 100f * 0.38f
         val sa = 1f + p.warna / 100f * 0.55f
         for (py in 0 until bh) {
             val ym = max(0, py - 1) * bw
@@ -154,7 +176,7 @@ object Enhancer {
                 val wt = amp * puncakCas * shCas
                 val casY = ((yb + yh + yd + yf) * wt + ye) / (1f + 4f * wt)
                 val dCas = (casY - ye) * 255f
-                val d2 = if (p.detail > 0) ((y[i].toInt() and 255) - (b2[i].toInt() and 255)).toFloat().coerceIn(-45f, 45f) else 0f
+                val d2 = if (p.detail > 0) ((y[i].toInt() and 255) - (b2[i].toInt() and 255)).toFloat().coerceIn(-48f, 48f) else 0f
                 val dl = dCas + dt * d2
                 val c = a[i]
                 var r = ((c shr 16) and 255) + dl
@@ -181,9 +203,9 @@ object Enhancer {
     private fun saring(a: IntArray, w: Int, h: Int, amount: Int) {
         if (amount <= 0 || w < 6 || h < 6) return
         val k = (amount / 100f).coerceIn(0f, 1f)
-        val tau = 8f + 28f * k
+        val tau = 10f + 36f * k
         val inv = 1f / (tau * tau)
-        val campur = 0.45f + 0.55f * k
+        val campur = 0.55f + 0.45f * k
         val s = a.copyOf()
         // Bobot spasial Gaussian 5x5 (sigma ~ 1.4)
         val sw5 = floatArrayOf(
